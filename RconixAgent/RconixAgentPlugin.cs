@@ -5,10 +5,7 @@ using CounterStrikeSharp.API.Core.Attributes.Registration;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Config;
 using RconixAgent.Handlers;
-using RconixAgent.Protocol;
-using RconixAgent.Protocol.Models;
 using RconixAgent.Services;
-using RconixAgent.Utils;
 
 namespace RconixAgent;
 
@@ -55,8 +52,7 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         }
 
         // Hook Player Connect & Disconnect Events
-        RegisterEventHandler<EventPlayerConnectFull>(OnPlayerConnectFull);
-        RegisterEventHandler<EventPlayerDisconnect>(OnPlayerDisconnect);
+        new PlayerEventHandler(this, _statsCollector, _wsClient).Register();
 
         // Start WebSocket Client Connection
         _wsClient.Start();
@@ -85,47 +81,6 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         _wsClient = null;
 
         Logger.LogInformation("RconixAgent unloaded.");
-    }
-
-    private HookResult OnPlayerConnectFull(EventPlayerConnectFull @event, GameEventInfo info)
-    {
-        var player = @event.Userid;
-        if (player == null || !player.IsValid)
-        {
-            return HookResult.Continue;
-        }
-
-        int slot = player.Slot;
-        _statsCollector?.RecordPlayerConnected(slot);
-
-        var eventPayload = new PlayerConnectedEventPayload
-        {
-            Slot = slot,
-            Nickname = player.PlayerName ?? "Unknown",
-            SteamId = PlayerUtils.ResolveSteamId(player),
-            IpAddress = player.IpAddress ?? string.Empty
-        };
-        _ = _wsClient?.SendMessageAsync(MessageType.PlayerConnect, eventPayload);
-
-        return HookResult.Continue;
-    }
-
-    private HookResult OnPlayerDisconnect(EventPlayerDisconnect @event, GameEventInfo info)
-    {
-        var player = @event.Userid;
-        int slot = player != null && player.IsValid ? player.Slot : @event.Playerid;
-
-        _statsCollector?.RecordPlayerDisconnected(slot);
-
-        var eventPayload = new PlayerDisconnectedEventPayload
-        {
-            Slot = slot,
-            SteamId = PlayerUtils.ResolveSteamId(player),
-            Reason = @event.Reason.ToString()
-        };
-        _ = _wsClient?.SendMessageAsync(MessageType.PlayerDisconnect, eventPayload);
-
-        return HookResult.Continue;
     }
 
     /// <summary>
