@@ -60,7 +60,6 @@ public sealed class ExecCommandHandler
             return AgentMessage.CreateJson(message.MessageId, MessageType.ExecCommand, new ExecCommandResponse
             {
                 Success = false,
-                Command = string.Empty,
                 Error = "Command cannot be empty."
             });
         }
@@ -78,7 +77,6 @@ public sealed class ExecCommandHandler
                 tcs.TrySetResult(new ExecCommandResponse
                 {
                     Success = true,
-                    Command = commandToRun,
                     Output = $"Command '{commandToRun}' queued and executed successfully."
                 });
             }
@@ -88,7 +86,6 @@ public sealed class ExecCommandHandler
                 tcs.TrySetResult(new ExecCommandResponse
                 {
                     Success = false,
-                    Command = commandToRun,
                     Error = ex.Message
                 });
             }

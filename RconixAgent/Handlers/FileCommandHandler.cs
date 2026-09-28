@@ -77,7 +77,6 @@ public sealed class FileCommandHandler
             return Task.FromResult<AgentMessage?>(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
             {
                 Success = false,
-                Path = requestedPath,
                 Error = "Access denied: Path is outside allowed directory."
             }));
         }
@@ -87,7 +86,6 @@ public sealed class FileCommandHandler
             return Task.FromResult<AgentMessage?>(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
             {
                 Success = false,
-                Path = requestedPath,
                 Error = "Directory not found."
             }));
         }
@@ -106,7 +104,7 @@ public sealed class FileCommandHandler
                     Path = Path.GetRelativePath(root, dir.FullName).Replace('\\', '/'),
                     IsDirectory = true,
                     Size = 0,
-                    LastModified = dir.LastWriteTimeUtc.ToString("o")
+                    LastModified = new DateTimeOffset(dir.LastWriteTimeUtc).ToUnixTimeMilliseconds()
                 });
             }
 
@@ -118,14 +116,13 @@ public sealed class FileCommandHandler
                     Path = Path.GetRelativePath(root, file.FullName).Replace('\\', '/'),
                     IsDirectory = false,
                     Size = file.Length,
-                    LastModified = file.LastWriteTimeUtc.ToString("o")
+                    LastModified = new DateTimeOffset(file.LastWriteTimeUtc).ToUnixTimeMilliseconds()
                 });
             }
 
             return Task.FromResult<AgentMessage?>(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
             {
                 Success = true,
-                Path = Path.GetRelativePath(root, targetPath).Replace('\\', '/'),
                 Files = items
             }));
         }
@@ -135,7 +132,6 @@ public sealed class FileCommandHandler
             return Task.FromResult<AgentMessage?>(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
             {
                 Success = false,
-                Path = requestedPath,
                 Error = ex.Message
             }));
         }
@@ -170,7 +166,6 @@ public sealed class FileCommandHandler
             return AgentMessage.CreateJson(message.MessageId, MessageType.ReadFile, new ReadFileResponse
             {
                 Success = false,
-                Path = requestedPath,
                 Error = "Access denied: Path is outside allowed directory."
             });
         }
@@ -180,7 +175,6 @@ public sealed class FileCommandHandler
             return AgentMessage.CreateJson(message.MessageId, MessageType.ReadFile, new ReadFileResponse
             {
                 Success = false,
-                Path = requestedPath,
                 Error = "File not found."
             });
         }
@@ -197,7 +191,6 @@ public sealed class FileCommandHandler
             return AgentMessage.CreateJson(message.MessageId, MessageType.ReadFile, new ReadFileResponse
             {
                 Success = false,
-                Path = requestedPath,
                 Error = ex.Message
             });
         }

@@ -16,8 +16,8 @@ public sealed class PlayerInfo
     [JsonPropertyName("ping")]
     public int Ping { get; set; }
 
-    [JsonPropertyName("connection_time")]
-    public double ConnectionTime { get; set; }
+    [JsonPropertyName("connected_at")]
+    public long ConnectedAt { get; set; }
 
     [JsonPropertyName("kills")]
     public int Kills { get; set; }
@@ -33,7 +33,4 @@ public sealed class PlayerInfo
 
     [JsonPropertyName("ip_address")]
     public string IpAddress { get; set; } = string.Empty;
-
-    [JsonPropertyName("is_bot")]
-    public bool IsBot { get; set; }
 }

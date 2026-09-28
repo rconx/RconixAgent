@@ -1,5 +1,4 @@
 using System;
-using System.Buffers.Binary;
 using System.IO;
 using System.Text;
 using System.Threading.Tasks;
@@ -101,7 +100,7 @@ public class HandlerTests
         {
             var config = new AgentConfig { AllowedFileRoot = tempDir };
             var fileHandler = new FileCommandHandler(null!, config, string.Empty);
-            var dispatcher = new MessageDispatcher(null!, fileHandler, null!, NullLogger.Instance);
+            var dispatcher = new MessageDispatcher(null!, fileHandler, NullLogger.Instance);
 
             short reqId = -500;
             var req = AgentMessage.CreateJson(reqId, MessageType.ListFiles, new ListFilesRequest { Path = "" });
@@ -118,31 +117,5 @@ public class HandlerTests
                 Directory.Delete(tempDir, true);
             }
         }
-    }
-
-    [Fact]
-    public void Test_LoadPlugin_BinaryPayload_Format()
-    {
-        // Test parsing of binary payload: [2 bytes name length][UTF-8 name][DLL bytes]
-        string pluginName = "CustomPlugin";
-        byte[] nameBytes = Encoding.UTF8.GetBytes(pluginName);
-        byte[] dummyDll = new byte[] { 0x4D, 0x5A, 0x90, 0x00, 0x03 }; // MZ header
-
-        byte[] payload = new byte[2 + nameBytes.Length + dummyDll.Length];
-        BinaryPrimitives.WriteUInt16BigEndian(payload.AsSpan(0, 2), (ushort)nameBytes.Length);
-        nameBytes.CopyTo(payload.AsSpan(2));
-        dummyDll.CopyTo(payload.AsSpan(2 + nameBytes.Length));
-
-        var msg = AgentMessage.CreateBinary(-300, MessageType.LoadPlugin, payload);
-
-        // Verify deserialization of this structure
-        ushort len = BinaryPrimitives.ReadUInt16BigEndian(msg.Payload.AsSpan(0, 2));
-        Assert.Equal(nameBytes.Length, len);
-
-        string extractedName = Encoding.UTF8.GetString(msg.Payload, 2, len);
-        Assert.Equal(pluginName, extractedName);
-
-        byte[] extractedDll = msg.Payload[(2 + len)..];
-        Assert.Equal(dummyDll, extractedDll);
     }
 }

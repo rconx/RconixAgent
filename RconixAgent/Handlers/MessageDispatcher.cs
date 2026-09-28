@@ -11,18 +11,15 @@ public sealed class MessageDispatcher
 {
     private readonly ExecCommandHandler _execCommandHandler;
     private readonly FileCommandHandler _fileCommandHandler;
-    private readonly PluginCommandHandler _pluginCommandHandler;
     private readonly ILogger _logger;
 
     public MessageDispatcher(
         ExecCommandHandler execCommandHandler,
         FileCommandHandler fileCommandHandler,
-        PluginCommandHandler pluginCommandHandler,
         ILogger logger)
     {
         _execCommandHandler = execCommandHandler;
         _fileCommandHandler = fileCommandHandler;
-        _pluginCommandHandler = pluginCommandHandler;
         _logger = logger;
     }
 
@@ -42,12 +39,6 @@ public sealed class MessageDispatcher
                 return _fileCommandHandler.ListFilesAsync(message);
             case MessageType.ReadFile:
                 return _fileCommandHandler.ReadFileAsync(message);
-            case MessageType.UnloadPlugin:
-                return _pluginCommandHandler.UnloadPluginAsync(message);
-            case MessageType.ReloadPlugin:
-                return _pluginCommandHandler.ReloadPluginAsync(message);
-            case MessageType.LoadPlugin:
-                return _pluginCommandHandler.LoadPluginAsync(message);
             default:
                 _logger.LogWarning("No handler registered for message type {Type} ({TypeCode})", message.Type, message.TypeCode);
                 break;

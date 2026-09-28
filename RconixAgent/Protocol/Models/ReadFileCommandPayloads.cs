@@ -14,9 +14,6 @@ public sealed class ReadFileResponse
     [JsonPropertyName("success")]
     public bool Success { get; set; } = false;
 
-    [JsonPropertyName("path")]
-    public string Path { get; set; } = string.Empty;
-
     [JsonPropertyName("error")]
     public string Error { get; set; } = string.Empty;
 }

@@ -27,16 +27,13 @@ public sealed class FileItem
     public long Size { get; set; }
 
     [JsonPropertyName("last_modified")]
-    public string LastModified { get; set; } = string.Empty;
+    public long LastModified { get; set; }
 }
 
 public sealed class ListFilesResponse
 {
     [JsonPropertyName("success")]
     public bool Success { get; set; }
-
-    [JsonPropertyName("path")]
-    public string Path { get; set; } = string.Empty;
 
     [JsonPropertyName("files")]
     public List<FileItem> Files { get; set; } = new();

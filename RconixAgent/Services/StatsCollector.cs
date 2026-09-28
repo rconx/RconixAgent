@@ -27,7 +27,7 @@ public sealed class StatsCollector
     private readonly BasePlugin _plugin;
     private readonly AgentConfig _config;
     private readonly string _gameDirectory;
-    private readonly ConcurrentDictionary<int, DateTime> _playerConnectTimes = new();
+    private readonly ConcurrentDictionary<int, long> _playerConnectTimes = new();
 
     public StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory)
     {
@@ -41,7 +41,7 @@ public sealed class StatsCollector
     /// </summary>
     public void RecordPlayerConnected(int slot)
     {
-        _playerConnectTimes[slot] = DateTime.UtcNow;
+        _playerConnectTimes[slot] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     }
 
     /// <summary>
@@ -377,11 +377,7 @@ public sealed class StatsCollector
 
                 var steamId = PlayerUtils.ResolveSteamId(controller);
 
-                double connTime = 0.0;
-                if (_playerConnectTimes.TryGetValue(controller.Slot, out var connectUtc))
-                {
-                    connTime = Math.Round((DateTime.UtcNow - connectUtc).TotalSeconds, 1);
-                }
+                _playerConnectTimes.TryGetValue(controller.Slot, out long connectedAt);
 
                 string teamName = controller.Team switch
                 {
@@ -416,13 +412,12 @@ public sealed class StatsCollector
                     Nickname = controller.PlayerName ?? "Unknown",
                     SteamId = steamId,
                     Ping = (int)controller.Ping,
-                    ConnectionTime = connTime,
+                    ConnectedAt = connectedAt,
                     Kills = kills,
                     Assists = assists,
                     Deaths = deaths,
                     Team = teamName,
-                    IpAddress = controller.IpAddress ?? string.Empty,
-                    IsBot = controller.IsBot
+                    IpAddress = controller.IpAddress ?? string.Empty
                 });
             }
         }
@@ -527,7 +522,7 @@ public sealed class StatsCollector
     /// <summary>
     /// Returns the plugins root directory (e.g. game/csgo/addons/counterstrikesharp/plugins).
     /// </summary>
-    public string GetPluginsDirectory()
+    private string GetPluginsDirectory()
     {
         if (!string.IsNullOrWhiteSpace(_plugin?.ModuleDirectory))
         {

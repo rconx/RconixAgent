@@ -14,9 +14,6 @@ public sealed class ExecCommandResponse
     [JsonPropertyName("success")]
     public bool Success { get; set; }
 
-    [JsonPropertyName("command")]
-    public string Command { get; set; } = string.Empty;
-
     [JsonPropertyName("output")]
     public string Output { get; set; } = string.Empty;
 

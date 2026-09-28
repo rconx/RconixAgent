@@ -65,7 +65,7 @@ public sealed class ConsoleLogService : IDisposable
         {
             Message = message.TrimEnd(),
             Level = level,
-            Timestamp = DateTime.UtcNow.ToString("o")
+            Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         };
 
         _logChannel.Writer.TryWrite(payload);

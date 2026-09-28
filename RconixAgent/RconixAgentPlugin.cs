@@ -38,7 +38,6 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         MessageDispatcher messageDispatcher = new MessageDispatcher(
             new ExecCommandHandler(this),
             new FileCommandHandler(this, Config, gameDirectory),
-            new PluginCommandHandler(this, _statsCollector),
             Logger);
 
         // Initialize WebSocket Client; the CONNECT payload is gathered here since it requires the main game thread

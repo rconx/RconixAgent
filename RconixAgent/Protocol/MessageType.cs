@@ -13,8 +13,5 @@ public enum MessageType : byte
     ConsoleLog = 5,
     ExecCommand = 6,
     ListFiles = 7,
-    ReadFile = 8,
-    UnloadPlugin = 9,
-    ReloadPlugin = 10,
-    LoadPlugin = 11
+    ReadFile = 8
 }

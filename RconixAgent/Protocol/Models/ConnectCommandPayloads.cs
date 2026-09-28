@@ -11,10 +11,10 @@ public sealed class ConnectPayload
     [JsonPropertyName("agent_version")]
     public string AgentVersion { get; set; } = string.Empty;
 
-    [JsonPropertyName("counter_strike_version")]
+    [JsonPropertyName("cs_version")]
     public string CounterStrikeVersion { get; set; } = string.Empty;
 
-    [JsonPropertyName("counter_strike_sharp_version")]
+    [JsonPropertyName("cssharp_version")]
     public string CounterStrikeSharpVersion { get; set; } = string.Empty;
 
     [JsonPropertyName("metamod_version")]
@@ -30,7 +30,7 @@ public sealed class ConnectPayload
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ServerIp { get; set; }
 
-    [JsonPropertyName("port")]
+    [JsonPropertyName("server_port")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Port { get; set; }
 
