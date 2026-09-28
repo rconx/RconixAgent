@@ -16,10 +16,9 @@ namespace RconixAgent.Services;
 /// Manages the WebSocket connection lifecycle: connecting, registering the agent with a CONNECT message,
 /// sending/receiving binary protocol messages, and automatic reconnection.
 /// </summary>
-public sealed class AgentWebSocketClient : IAsyncDisposable, IDisposable
+public sealed class AgentWebSocketClient : IDisposable
 {
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
-    public MessageDispatcher? Dispatcher { set; get; } = null;
 
     private readonly AgentConfig _config;
     private readonly ConnectPayload _connectPayload;
@@ -31,6 +30,7 @@ public sealed class AgentWebSocketClient : IAsyncDisposable, IDisposable
     private readonly Timer _connectRetryTimer;
 
     private ClientWebSocket? _webSocket;
+    private MessageDispatcher? _dispatcher;
     private int _messageIdCounter;
     private int _isStarted;
     private int _isDisposed;
@@ -55,10 +55,11 @@ public sealed class AgentWebSocketClient : IAsyncDisposable, IDisposable
     }
 
     /// <summary>
-    /// Starts connecting to the agent server in the background.
+    /// Starts connecting to the agent server in the background with the given dispatcher.
     /// </summary>
-    public void Start()
+    public void Start(MessageDispatcher dispatcher)
     {
+        _dispatcher = dispatcher;
         if (Interlocked.Exchange(ref _isStarted, 1) == 1) return;
         ScheduleTimer(_connectTimer, TimeSpan.Zero);
     }
@@ -164,16 +165,7 @@ public sealed class AgentWebSocketClient : IAsyncDisposable, IDisposable
             return;
         }
 
-        ConnectResponse? response = null;
-        try
-        {
-            response = message.GetPayloadAsJson<ConnectResponse>();
-        }
-        catch (JsonException)
-        {
-            // Handled below
-        }
-
+        ConnectResponse? response = message.GetPayloadAsJsonSafe<ConnectResponse>();
         if (response == null)
         {
             _logger.LogWarning("Received invalid CONNECT response from server: {Body}", message.GetPayloadAsString());
@@ -281,15 +273,24 @@ public sealed class AgentWebSocketClient : IAsyncDisposable, IDisposable
 
             try
             {
-                var agentMessage = AgentMessage.FromBytes(ms.ToArray());
+                AgentMessage agentMessage;
+                if (ms.TryGetBuffer(out ArraySegment<byte> segment))
+                {
+                    agentMessage = AgentMessage.FromBytes(segment.AsSpan(0, (int)ms.Length));
+                }
+                else
+                {
+                    agentMessage = AgentMessage.FromBytes(ms.ToArray());
+                }
 
                 if (agentMessage.Type == MessageType.Connect)
                 {
                     HandleConnectResponse(agentMessage);
-                    continue;
                 }
-
-                Dispatcher?.Dispatch(agentMessage);
+                else
+                {
+                    _dispatcher?.Dispatch(agentMessage);
+                }
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
@@ -310,18 +311,21 @@ public sealed class AgentWebSocketClient : IAsyncDisposable, IDisposable
         }
     }
 
-    public async ValueTask DisposeAsync()
+    public void Dispose()
     {
         if (Interlocked.Exchange(ref _isDisposed, 1) == 1) return;
 
         _lifetimeCts.Cancel();
 
-        await _connectTimer.DisposeAsync().ConfigureAwait(false);
-        await _connectRetryTimer.DisposeAsync().ConfigureAwait(false);
+        // Synchronous dispose stops timers immediately without waiting for in-flight callbacks,
+        // avoiding blocking the main game thread during plugin unload.
+        _connectTimer.Dispose();
+        _connectRetryTimer.Dispose();
 
         try
         {
             _webSocket?.Abort();
+            _webSocket?.Dispose();
         }
         catch
         {
@@ -330,17 +334,5 @@ public sealed class AgentWebSocketClient : IAsyncDisposable, IDisposable
 
         // _lifetimeCts and _sendLock are intentionally not disposed: in-flight background operations
         // may still observe them while unwinding after cancellation.
-    }
-
-    public void Dispose()
-    {
-        try
-        {
-            DisposeAsync().AsTask().GetAwaiter().GetResult();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Error while stopping WebSocket client during unload");
-        }
     }
 }

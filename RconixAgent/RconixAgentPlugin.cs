@@ -38,7 +38,7 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
 
         // Initialize WebSocket Client; the CONNECT payload is gathered here since it requires the main game thread
         _wsClient = new AgentWebSocketClient(Config, _statsCollector.GetConnectPayload(), Logger);
-        _wsClient.Dispatcher = new MessageDispatcher(
+        MessageDispatcher messageDispatcher = new MessageDispatcher(
             new ExecCommandHandler(this, Config, _wsClient),
             new FileCommandHandler(this, Config, _wsClient, gameDirectory),
             Logger);
@@ -54,7 +54,7 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         new PlayerEventHandler(this, _statsCollector, _wsClient).Register();
 
         // Start WebSocket Client Connection
-        _wsClient.Start();
+        _wsClient.Start(messageDispatcher);
 
         // Start Periodic Reporting if configured
         _periodicReportService = new PeriodicReportService(this, Config, _statsCollector, _wsClient, Logger);
