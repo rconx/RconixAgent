@@ -25,12 +25,14 @@ public sealed class StatsCollector
 {
     private readonly BasePlugin _plugin;
     private readonly AgentConfig _config;
+    private readonly string _gameDirectory;
     private readonly ConcurrentDictionary<int, DateTime> _playerConnectTimes = new();
 
-    public StatsCollector(BasePlugin plugin, AgentConfig config)
+    public StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory)
     {
         _plugin = plugin;
         _config = config;
+        _gameDirectory = gameDirectory;
     }
 
     /// <summary>
@@ -47,14 +49,6 @@ public sealed class StatsCollector
     public void RecordPlayerDisconnected(int slot)
     {
         _playerConnectTimes.TryRemove(slot, out _);
-    }
-
-    /// <summary>
-    /// Safely gathers all data required for the initial CONNECTION message on the main game thread.
-    /// </summary>
-    public Task<ConnectPayload> GetConnectPayloadAsync()
-    {
-        return ThreadDispatcher.RunOnMainThreadAsync(GetConnectPayload);
     }
 
     /// <summary>
@@ -130,11 +124,11 @@ public sealed class StatsCollector
         {
             var candidates = new List<string>();
 
-            if (!string.IsNullOrWhiteSpace(ThreadDispatcher.GameDirectory))
+            if (!string.IsNullOrWhiteSpace(_gameDirectory))
             {
-                candidates.Add(Path.Combine(ThreadDispatcher.GameDirectory, "steam.inf"));
-                candidates.Add(Path.Combine(ThreadDispatcher.GameDirectory, "csgo", "steam.inf"));
-                candidates.Add(Path.Combine(ThreadDispatcher.GameDirectory, "game", "csgo", "steam.inf"));
+                candidates.Add(Path.Combine(_gameDirectory, "steam.inf"));
+                candidates.Add(Path.Combine(_gameDirectory, "csgo", "steam.inf"));
+                candidates.Add(Path.Combine(_gameDirectory, "game", "csgo", "steam.inf"));
             }
 
             candidates.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "steam.inf"));
@@ -237,9 +231,9 @@ public sealed class StatsCollector
         {
             var pluginsDir = GetPluginsDirectory();
             var addonsDir = Directory.GetParent(Path.GetDirectoryName(pluginsDir) ?? "")?.FullName;
-            if (string.IsNullOrWhiteSpace(addonsDir) && !string.IsNullOrWhiteSpace(ThreadDispatcher.GameDirectory))
+            if (string.IsNullOrWhiteSpace(addonsDir) && !string.IsNullOrWhiteSpace(_gameDirectory))
             {
-                addonsDir = Path.Combine(ThreadDispatcher.GameDirectory, "csgo", "addons");
+                addonsDir = Path.Combine(_gameDirectory, "csgo", "addons");
             }
 
             if (!string.IsNullOrWhiteSpace(addonsDir) && Directory.Exists(addonsDir))
@@ -544,8 +538,8 @@ public sealed class StatsCollector
             }
         }
 
-        string gameDir = !string.IsNullOrWhiteSpace(ThreadDispatcher.GameDirectory) 
-            ? ThreadDispatcher.GameDirectory 
+        string gameDir = !string.IsNullOrWhiteSpace(_gameDirectory)
+            ? _gameDirectory
             : AppDomain.CurrentDomain.BaseDirectory;
 
         return Path.Combine(gameDir, "csgo", "addons", "counterstrikesharp", "plugins");

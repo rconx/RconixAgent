@@ -35,7 +35,7 @@ public class HandlerTests
                 AllowedFileRoot = tempDir
             };
 
-            var handler = new FileCommandHandler(null!, config);
+            var handler = new FileCommandHandler(null!, config, string.Empty);
 
             // 1. Test ListFiles
             short listReqId = -101;
@@ -100,7 +100,7 @@ public class HandlerTests
         try
         {
             var config = new AgentConfig { AllowedFileRoot = tempDir };
-            var fileHandler = new FileCommandHandler(null!, config);
+            var fileHandler = new FileCommandHandler(null!, config, string.Empty);
             var dispatcher = new MessageDispatcher(null!, fileHandler, null!, NullLogger.Instance);
 
             short reqId = -500;

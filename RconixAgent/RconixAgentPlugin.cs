@@ -32,29 +32,19 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
 
     public override void Load(bool hotReload)
     {
-        // Record main thread ID and game directory for thread-safe native access
-        ThreadDispatcher.MainThreadId = Environment.CurrentManagedThreadId;
-        try
-        {
-            ThreadDispatcher.GameDirectory = Server.GameDirectory;
-        }
-        catch
-        {
-            ThreadDispatcher.GameDirectory = AppDomain.CurrentDomain.BaseDirectory;
-        }
-
         Logger.LogInformation("Initializing RconixAgent (v{Version})...", ModuleVersion);
 
         // Initialize Services
-        _statsCollector = new StatsCollector(this, Config);
+        string gameDirectory = ResolveGameDirectory();
+        _statsCollector = new StatsCollector(this, Config, gameDirectory);
         MessageDispatcher messageDispatcher = new MessageDispatcher(
             new ExecCommandHandler(this),
-            new FileCommandHandler(this, Config),
+            new FileCommandHandler(this, Config, gameDirectory),
             new PluginCommandHandler(this, _statsCollector),
             Logger);
 
-        // Initialize WebSocket Client
-        _wsClient = new AgentWebSocketClient(Config, _statsCollector, messageDispatcher, Logger);
+        // Initialize WebSocket Client; the CONNECT payload is gathered here since it requires the main game thread
+        _wsClient = new AgentWebSocketClient(Config, _statsCollector.GetConnectPayload(), messageDispatcher, Logger);
 
         // Initialize and Start Console Log Streaming if enabled
         if (Config.SendConsoleLogs)
@@ -168,5 +158,20 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         _ = _wsClient?.SendMessageAsync(MessageType.PlayerDisconnect, eventPayload);
 
         return HookResult.Continue;
+    }
+
+    /// <summary>
+    /// Returns the game directory, falling back to the application base directory if it cannot be determined.
+    /// </summary>
+    private static string ResolveGameDirectory()
+    {
+        try
+        {
+            return Server.GameDirectory;
+        }
+        catch
+        {
+            return AppDomain.CurrentDomain.BaseDirectory;
+        }
     }
 }

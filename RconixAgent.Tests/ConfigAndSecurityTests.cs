@@ -49,9 +49,8 @@ public class ConfigAndSecurityTests
             string steamInfPath = Path.Combine(csgoDir, "steam.inf");
             File.WriteAllText(steamInfPath, "ClientVersion=2000282\nServerVersion=2000282\nPatchVersion=1.40.4.1\nProductName=cs2\nappID=730\n");
 
-            ThreadDispatcher.GameDirectory = tempDir;
             var config = new AgentConfig();
-            var collector = new StatsCollector(null!, config);
+            var collector = new StatsCollector(null!, config, tempDir);
 
             string version = collector.GetCounterStrikeVersion();
             Assert.Equal("1.40.4.1", version);

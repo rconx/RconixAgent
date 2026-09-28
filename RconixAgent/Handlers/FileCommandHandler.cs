@@ -20,11 +20,13 @@ public sealed class FileCommandHandler
 {
     private readonly BasePlugin _plugin;
     private readonly AgentConfig _config;
+    private readonly string _gameDirectory;
 
-    public FileCommandHandler(BasePlugin plugin, AgentConfig config)
+    public FileCommandHandler(BasePlugin plugin, AgentConfig config, string gameDirectory)
     {
         _plugin = plugin;
         _config = config;
+        _gameDirectory = gameDirectory;
     }
 
     public Task<AgentMessage?> ListFilesAsync(AgentMessage message) => HandleSafelyAsync(message, HandleListFilesAsync);
@@ -208,9 +210,9 @@ public sealed class FileCommandHandler
             return Path.GetFullPath(_config.AllowedFileRoot);
         }
 
-        if (!string.IsNullOrWhiteSpace(ThreadDispatcher.GameDirectory) && Directory.Exists(ThreadDispatcher.GameDirectory))
+        if (!string.IsNullOrWhiteSpace(_gameDirectory) && Directory.Exists(_gameDirectory))
         {
-            return Path.GetFullPath(ThreadDispatcher.GameDirectory);
+            return Path.GetFullPath(_gameDirectory);
         }
 
         try

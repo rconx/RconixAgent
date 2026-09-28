@@ -21,7 +21,7 @@ public sealed class AgentWebSocketClient : IAsyncDisposable
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
 
     private readonly AgentConfig _config;
-    private readonly StatsCollector _statsCollector;
+    private readonly ConnectPayload _connectPayload;
     private readonly MessageDispatcher _dispatcher;
     private readonly ILogger _logger;
 
@@ -43,12 +43,12 @@ public sealed class AgentWebSocketClient : IAsyncDisposable
 
     public AgentWebSocketClient(
         AgentConfig config,
-        StatsCollector statsCollector,
+        ConnectPayload connectPayload,
         MessageDispatcher dispatcher,
         ILogger logger)
     {
         _config = config;
-        _statsCollector = statsCollector;
+        _connectPayload = connectPayload;
         _dispatcher = dispatcher;
         _logger = logger;
 
@@ -150,10 +150,8 @@ public sealed class AgentWebSocketClient : IAsyncDisposable
 
         try
         {
-            var payload = await _statsCollector.GetConnectPayloadAsync().ConfigureAwait(false);
-
             _logger.LogInformation("Sending CONNECTION message to server...");
-            await SendAsync(AgentMessage.CreateJson(NextMessageId(), MessageType.Connect, payload), token).ConfigureAwait(false);
+            await SendAsync(AgentMessage.CreateJson(NextMessageId(), MessageType.Connect, _connectPayload), token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
