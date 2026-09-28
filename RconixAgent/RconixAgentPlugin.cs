@@ -89,11 +89,15 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
     {
         try
         {
-            return Server.GameDirectory;
+            string gameDirectory = Server.GameDirectory;
+            if (!string.IsNullOrWhiteSpace(gameDirectory))
+            {
+                return gameDirectory;
+            }
         }
         catch
         {
-            return AppDomain.CurrentDomain.BaseDirectory;
         }
+        return AppDomain.CurrentDomain.BaseDirectory;
     }
 }

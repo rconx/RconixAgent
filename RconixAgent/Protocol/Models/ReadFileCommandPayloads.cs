@@ -9,11 +9,8 @@ public sealed class ReadFileRequest
     public string Path { get; set; } = string.Empty;
 }
 
-public sealed class ReadFileResponse
+public sealed class ReadFileErrorResponse
 {
-    [JsonPropertyName("success")]
-    public bool Success { get; set; } = false;
-
-    [JsonPropertyName("error")]
-    public string Error { get; set; } = string.Empty;
+    [JsonPropertyName("message")]
+    public string Message { get; set; } = string.Empty;
 }

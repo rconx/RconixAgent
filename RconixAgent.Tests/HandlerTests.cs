@@ -77,7 +77,7 @@ public class HandlerTests
             var notFoundResp = await handler.ReadFileAsync(readNotFoundReq);
             Assert.NotNull(notFoundResp);
             Assert.Equal(readNotFoundId, notFoundResp.MessageId);
-            var errData = notFoundResp.GetPayloadAsJson<ReadFileResponse>();
+            var errData = notFoundResp.GetPayloadAsJson<ReadFileErrorResponse>();
             Assert.NotNull(errData);
             Assert.False(errData.Success);
         }
