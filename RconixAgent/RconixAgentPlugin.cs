@@ -35,13 +35,13 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         // Initialize Services
         string gameDirectory = ResolveGameDirectory();
         _statsCollector = new StatsCollector(this, Config, gameDirectory);
-        MessageDispatcher messageDispatcher = new MessageDispatcher(
-            new ExecCommandHandler(this),
-            new FileCommandHandler(this, Config, gameDirectory),
-            Logger);
 
         // Initialize WebSocket Client; the CONNECT payload is gathered here since it requires the main game thread
-        _wsClient = new AgentWebSocketClient(Config, _statsCollector.GetConnectPayload(), messageDispatcher, Logger);
+        _wsClient = new AgentWebSocketClient(Config, _statsCollector.GetConnectPayload(), Logger);
+        _wsClient.Dispatcher = new MessageDispatcher(
+            new ExecCommandHandler(this, Config, _wsClient),
+            new FileCommandHandler(this, Config, _wsClient, gameDirectory),
+            Logger);
 
         // Initialize and Start Console Log Streaming if enabled
         if (Config.SendConsoleLogs)

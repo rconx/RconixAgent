@@ -6,6 +6,8 @@ using CounterStrikeSharp.API.Core;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
+using RconixAgent.Services;
+using RconixAgent.Config;
 
 namespace RconixAgent.Handlers;
 
@@ -15,83 +17,69 @@ namespace RconixAgent.Handlers;
 public sealed class ExecCommandHandler
 {
     private readonly BasePlugin _plugin;
+    private readonly AgentConfig _config;
+    private readonly AgentWebSocketClient _wsClient;
 
-    public ExecCommandHandler(BasePlugin plugin)
+    public ExecCommandHandler(BasePlugin plugin, AgentConfig config, AgentWebSocketClient wsClient)
     {
         _plugin = plugin;
+        _config = config;
+        _wsClient = wsClient;
     }
 
-    public async Task<AgentMessage?> ExecCommandAsync(AgentMessage message)
+    public void HandleExecCommand(AgentMessage message)
     {
-        try
-        {
-            return await HandleExecCommandAsync(message).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _plugin.Logger.LogError(ex, "Error while processing {Type} message ID {MessageId}", message.Type, message.MessageId);
-            return null;
-        }
-    }
-
-    private async Task<AgentMessage?> HandleExecCommandAsync(AgentMessage message)
-    {
-        string commandToRun = string.Empty;
-
-        try
-        {
-            var request = message.GetPayloadAsJson<ExecCommandRequest>();
-            if (request != null && !string.IsNullOrWhiteSpace(request.Command))
-            {
-                commandToRun = request.Command;
-            }
-            else
-            {
-                commandToRun = message.GetPayloadAsString();
-            }
-        }
-        catch
-        {
-            commandToRun = message.GetPayloadAsString();
-        }
-
+        string? commandToRun = message.GetPayloadAsJsonSafe<ExecCommandRequest>()?.Command;
         if (string.IsNullOrWhiteSpace(commandToRun))
         {
-            return AgentMessage.CreateJson(message.MessageId, MessageType.ExecCommand, new ExecCommandResponse
+            AgentMessage response = AgentMessage.CreateJson(message.MessageId, MessageType.ExecCommand, new ExecCommandResponse
             {
                 Success = false,
                 Error = "Command cannot be empty."
             });
+            _ = _wsClient.SendAsync(response);
+            return;
+        }
+
+        if (!_config.AllowRemoteExec)
+        {
+            _plugin.Logger.LogWarning("Do not execute remote commands because remote execution is disabled in plugin config: {Command}", commandToRun);
+            AgentMessage response = AgentMessage.CreateJson(message.MessageId, MessageType.ExecCommand, new ExecCommandResponse
+            {
+                Success = false,
+                Error = "Remote command execution is disabled."
+            });
+            _ = _wsClient.SendAsync(response);
+            return;
         }
 
         _plugin.Logger.LogInformation("Executing console command via agent: {Command}", commandToRun);
 
-        var tcs = new TaskCompletionSource<ExecCommandResponse>();
-
         // Game engine commands MUST execute on the server thread
         Server.NextFrame(() =>
         {
+            ExecCommandResponse response;
             try
             {
                 Server.ExecuteCommand(commandToRun);
-                tcs.TrySetResult(new ExecCommandResponse
+                response = new ExecCommandResponse
                 {
-                    Success = true,
-                    Output = $"Command '{commandToRun}' queued and executed successfully."
-                });
+                    Success = true
+                };
             }
             catch (Exception ex)
             {
                 _plugin.Logger.LogError(ex, "Failed to execute console command: {Command}", commandToRun);
-                tcs.TrySetResult(new ExecCommandResponse
+
+                string message = ex.Message;
+                response = new ExecCommandResponse
                 {
                     Success = false,
-                    Error = ex.Message
-                });
+                    Error = message.Length > 200 ? message[..200] : message
+                };
             }
-        });
 
-        var response = await tcs.Task.ConfigureAwait(false);
-        return AgentMessage.CreateJson(message.MessageId, MessageType.ExecCommand, response);
+            _ = _wsClient.SendAsync(AgentMessage.CreateJson(message.MessageId, MessageType.ExecCommand, response));
+        });
     }
 }

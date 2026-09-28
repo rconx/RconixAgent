@@ -19,10 +19,10 @@ namespace RconixAgent.Services;
 public sealed class AgentWebSocketClient : IAsyncDisposable, IDisposable
 {
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
+    public MessageDispatcher? Dispatcher { set; get; } = null;
 
     private readonly AgentConfig _config;
     private readonly ConnectPayload _connectPayload;
-    private readonly MessageDispatcher _dispatcher;
     private readonly ILogger _logger;
 
     private readonly CancellationTokenSource _lifetimeCts = new();
@@ -44,12 +44,10 @@ public sealed class AgentWebSocketClient : IAsyncDisposable, IDisposable
     public AgentWebSocketClient(
         AgentConfig config,
         ConnectPayload connectPayload,
-        MessageDispatcher dispatcher,
         ILogger logger)
     {
         _config = config;
         _connectPayload = connectPayload;
-        _dispatcher = dispatcher;
         _logger = logger;
 
         _connectTimer = new Timer(_ => _ = ConnectAsync(), null, Timeout.Infinite, Timeout.Infinite);
@@ -212,8 +210,13 @@ public sealed class AgentWebSocketClient : IAsyncDisposable, IDisposable
     /// <summary>
     /// Thread-safe send of an AgentMessage over the current WebSocket connection.
     /// </summary>
-    private async ValueTask SendAsync(AgentMessage message, CancellationToken cancellationToken)
+    public async ValueTask SendAsync(AgentMessage message, CancellationToken cancellationToken = default)
     {
+        if (!_isRegistered)
+        {
+            return;
+        }
+
         var ws = _webSocket;
         if (ws == null || ws.State != WebSocketState.Open)
         {
@@ -286,11 +289,7 @@ public sealed class AgentWebSocketClient : IAsyncDisposable, IDisposable
                     continue;
                 }
 
-                var responseMessage = await _dispatcher.DispatchAsync(agentMessage).ConfigureAwait(false);
-                if (responseMessage != null)
-                {
-                    await SendAsync(responseMessage, stoppingToken).ConfigureAwait(false);
-                }
+                Dispatcher?.DispatchAsync(agentMessage);
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {

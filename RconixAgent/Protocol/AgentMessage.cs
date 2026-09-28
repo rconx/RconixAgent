@@ -94,6 +94,18 @@ public sealed class AgentMessage
         return JsonSerializer.Deserialize<T>(Payload, options ?? DefaultJsonOptions);
     }
 
+    public T? GetPayloadAsJsonSafe<T>(JsonSerializerOptions? options = null)
+    {
+        try
+        {
+            return GetPayloadAsJson<T>(options);
+        }
+        catch
+        {
+            return default;
+        }
+    }
+
     /// <summary>
     /// Factory method to create an AgentMessage with a JSON payload.
     /// </summary>
