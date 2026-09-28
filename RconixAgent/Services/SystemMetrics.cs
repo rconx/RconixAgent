@@ -10,21 +10,32 @@ namespace RconixAgent.Services;
 public static class SystemMetrics
 {
     private static readonly Process CurrentProcess = Process.GetCurrentProcess();
-    private static DateTime _lastSampleTime = DateTime.UtcNow;
-    private static TimeSpan _lastTotalProcessorTime;
-    private static double _lastCalculatedCpuUsage = 0.0;
-    private static readonly object CpuLock = new();
+    private static readonly int ProcessorCount = Math.Max(1, Environment.ProcessorCount);
 
-    static SystemMetrics()
+    private static CpuSample _lastSample = InitializeSample();
+
+    private sealed record CpuSample(long Timestamp, long ProcessorTicks, double CpuUsage);
+
+    private static CpuSample InitializeSample()
     {
         try
         {
-            _lastTotalProcessorTime = CurrentProcess.TotalProcessorTime;
-            _lastSampleTime = DateTime.UtcNow;
+            long now = Stopwatch.GetTimestamp();
+            long cpuTicks = CurrentProcess.TotalProcessorTime.Ticks;
+            double uptimeSeconds = (DateTime.UtcNow - CurrentProcess.StartTime.ToUniversalTime()).TotalSeconds;
+
+            double initialUsage = 0.0;
+            if (uptimeSeconds > 0.1)
+            {
+                double cpuSeconds = TimeSpan.FromTicks(cpuTicks).TotalSeconds;
+                initialUsage = Math.Clamp(Math.Round((cpuSeconds / (uptimeSeconds * ProcessorCount)) * 100.0, 2), 0.0, 100.0);
+            }
+
+            return new CpuSample(now, cpuTicks, initialUsage);
         }
         catch
         {
-            _lastTotalProcessorTime = TimeSpan.Zero;
+            return new CpuSample(Stopwatch.GetTimestamp(), 0, 0.0);
         }
     }
 
@@ -34,54 +45,29 @@ public static class SystemMetrics
     /// </summary>
     public static double GetCpuUsage()
     {
-        lock (CpuLock)
+        try
         {
-            try
+            var prev = _lastSample;
+            long now = Stopwatch.GetTimestamp();
+
+            CurrentProcess.Refresh();
+            long currentCpuTicks = CurrentProcess.TotalProcessorTime.Ticks;
+            double elapsedSeconds = Stopwatch.GetElapsedTime(prev.Timestamp, now).TotalSeconds;
+
+            if (elapsedSeconds < 0.2)
             {
-                var now = DateTime.UtcNow;
-                CurrentProcess.Refresh();
-                var currentProcessorTime = CurrentProcess.TotalProcessorTime;
-                var timeElapsedMs = (now - _lastSampleTime).TotalMilliseconds;
-                int processorCount = Environment.ProcessorCount > 0 ? Environment.ProcessorCount : 1;
-
-                if (timeElapsedMs < 200) // Minimum sample interval
-                {
-                    if (_lastCalculatedCpuUsage > 0.0)
-                    {
-                        return _lastCalculatedCpuUsage;
-                    }
-
-                    // On initial connection call, compute CPU usage since process start
-                    try
-                    {
-                        var uptimeMs = (now - CurrentProcess.StartTime.ToUniversalTime()).TotalMilliseconds;
-                        if (uptimeMs > 50)
-                        {
-                            double initialUsage = (currentProcessorTime.TotalMilliseconds / (uptimeMs * processorCount)) * 100.0;
-                            _lastCalculatedCpuUsage = Math.Clamp(Math.Round(initialUsage, 2), 0.0, 100.0);
-                            return _lastCalculatedCpuUsage;
-                        }
-                    }
-                    catch
-                    {
-                        // Fall through
-                    }
-
-                    return _lastCalculatedCpuUsage;
-                }
-
-                var cpuElapsedMs = (currentProcessorTime - _lastTotalProcessorTime).TotalMilliseconds;
-                _lastSampleTime = now;
-                _lastTotalProcessorTime = currentProcessorTime;
-
-                double usagePercent = (cpuElapsedMs / (timeElapsedMs * processorCount)) * 100.0;
-                _lastCalculatedCpuUsage = Math.Clamp(Math.Round(usagePercent, 2), 0.0, 100.0);
-                return _lastCalculatedCpuUsage;
+                return prev.CpuUsage;
             }
-            catch
-            {
-                return _lastCalculatedCpuUsage;
-            }
+
+            double cpuSeconds = TimeSpan.FromTicks(currentCpuTicks - prev.ProcessorTicks).TotalSeconds;
+            double usage = Math.Clamp(Math.Round((cpuSeconds / (elapsedSeconds * ProcessorCount)) * 100.0, 2), 0.0, 100.0);
+
+            _lastSample = new CpuSample(now, currentCpuTicks, usage);
+            return usage;
+        }
+        catch
+        {
+            return _lastSample.CpuUsage;
         }
     }
 
