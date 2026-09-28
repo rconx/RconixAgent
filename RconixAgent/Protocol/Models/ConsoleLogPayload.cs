@@ -12,5 +12,5 @@ public sealed class ConsoleLogPayload
     public string Level { get; set; } = "INFO";
 
     [JsonPropertyName("timestamp")]
-    public long Timestamp { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    public long Timestamp { get; set; }
 }

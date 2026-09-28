@@ -44,7 +44,8 @@ public sealed class PlayerEventHandler
             Slot = slot,
             Nickname = player.PlayerName ?? "Unknown",
             SteamId = PlayerUtils.ResolveSteamId(player),
-            IpAddress = player.IpAddress ?? string.Empty
+            IpAddress = player.IpAddress ?? string.Empty,
+            Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         };
         _ = _wsClient.SendAsync(MessageType.PlayerConnect, eventPayload);
 
@@ -62,7 +63,8 @@ public sealed class PlayerEventHandler
         {
             Slot = slot,
             SteamId = PlayerUtils.ResolveSteamId(player),
-            Reason = @event.Reason.ToString()
+            Reason = @event.Reason.ToString(),
+            Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         };
         _ = _wsClient.SendAsync(MessageType.PlayerDisconnect, eventPayload);
 

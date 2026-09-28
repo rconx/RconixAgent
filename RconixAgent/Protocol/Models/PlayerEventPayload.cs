@@ -21,7 +21,7 @@ public sealed class PlayerConnectedEventPayload
     public string? Reason { get; set; }
 
     [JsonPropertyName("timestamp")]
-    public long Timestamp { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    public long Timestamp { get; set; }
 }
 
 public sealed class PlayerDisconnectedEventPayload
@@ -36,5 +36,5 @@ public sealed class PlayerDisconnectedEventPayload
     public string? Reason { get; set; }
 
     [JsonPropertyName("timestamp")]
-    public long Timestamp { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    public long Timestamp { get; set; }
 }
