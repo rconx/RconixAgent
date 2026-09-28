@@ -5,9 +5,6 @@ namespace RconixAgent.Protocol.Models;
 
 public sealed class PlayerEventPayload
 {
-    [JsonPropertyName("event_type")]
-    public string EventType { get; set; } = string.Empty; // "connect" or "disconnect"
-
     [JsonPropertyName("slot")]
     public int Slot { get; set; }
 

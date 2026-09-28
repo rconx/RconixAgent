@@ -58,14 +58,6 @@ public sealed class StatsCollector
     }
 
     /// <summary>
-    /// Safely gathers data for periodic REPORT message on the main game thread.
-    /// </summary>
-    public Task<ReportPayload> GetReportPayloadAsync()
-    {
-        return ThreadDispatcher.RunOnMainThreadAsync(GetReportPayload);
-    }
-
-    /// <summary>
     /// Gathers all data required for the initial CONNECTION message. Must be called on main game thread.
     /// </summary>
     public ConnectPayload GetConnectPayload()

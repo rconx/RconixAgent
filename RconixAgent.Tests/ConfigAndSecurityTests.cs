@@ -13,7 +13,7 @@ public class ConfigAndSecurityTests
     public void Test_Default_Config_Values()
     {
         var config = new AgentConfig();
-        Assert.Equal("http://localhost:8080/cs2/cssharp", config.ServerUrl);
+        Assert.Equal("ws://localhost:8080/cs2/cssharp", config.ServerUrl);
         Assert.Equal(60, config.ReportIntervalSeconds);
         Assert.True(config.SendConsoleLogs);
     }

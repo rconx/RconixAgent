@@ -1,6 +1,4 @@
 using System;
-using System.Threading;
-using System.Threading.Tasks;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
@@ -23,12 +21,9 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
     public AgentConfig Config { get; set; } = new();
 
     private StatsCollector? _statsCollector;
-    private MessageDispatcher? _messageDispatcher;
     private AgentWebSocketClient? _wsClient;
     private ConsoleLogService? _consoleLogService;
-
-    private CancellationTokenSource? _periodicReportCts;
-    private Task? _periodicReportTask;
+    private PeriodicReportService? _periodicReportService;
 
     public void OnConfigParsed(AgentConfig config)
     {
@@ -52,14 +47,14 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
 
         // Initialize Services
         _statsCollector = new StatsCollector(this, Config);
-        _messageDispatcher = new MessageDispatcher(
+        MessageDispatcher messageDispatcher = new MessageDispatcher(
             new ExecCommandHandler(this),
             new FileCommandHandler(this, Config),
             new PluginCommandHandler(this, _statsCollector),
             Logger);
 
         // Initialize WebSocket Client
-        _wsClient = new AgentWebSocketClient(Config, _statsCollector, _messageDispatcher, Logger);
+        _wsClient = new AgentWebSocketClient(Config, _statsCollector, messageDispatcher, Logger);
 
         // Initialize and Start Console Log Streaming if enabled
         if (Config.SendConsoleLogs)
@@ -75,8 +70,9 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         // Start WebSocket Client Connection
         _wsClient.Start();
 
-        // Start Periodic Reporting Timer if configured
-        StartPeriodicReportLoop();
+        // Start Periodic Reporting if configured
+        _periodicReportService = new PeriodicReportService(this, Config, _statsCollector, _wsClient, Logger);
+        _periodicReportService.Start();
 
         Logger.LogInformation("RconixAgent successfully loaded. Target Server URL: {Url}", Config.ServerUrl);
     }
@@ -85,8 +81,9 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
     {
         Logger.LogInformation("Unloading RconixAgent...");
 
-        // Stop periodic reporter
-        StopPeriodicReportLoop();
+        // Stop periodic reporting
+        _periodicReportService?.Dispose();
+        _periodicReportService = null;
 
         // Stop console log capture
         _consoleLogService?.Dispose();
@@ -125,7 +122,6 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
 
         var eventPayload = new PlayerEventPayload
         {
-            EventType = "connect",
             Slot = slot,
             Nickname = player.PlayerName ?? "Unknown",
             SteamId = steamId,
@@ -162,7 +158,6 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
 
         var eventPayload = new PlayerEventPayload
         {
-            EventType = "disconnect",
             Slot = slot,
             Nickname = nickname,
             SteamId = steamId,
@@ -173,63 +168,5 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         _ = _wsClient?.SendMessageAsync(MessageType.PlayerDisconnect, eventPayload);
 
         return HookResult.Continue;
-    }
-
-    private void StartPeriodicReportLoop()
-    {
-        if (Config.ReportIntervalSeconds <= 0)
-        {
-            Logger.LogInformation("Periodic reporting disabled (ReportIntervalSeconds = {Seconds}).", Config.ReportIntervalSeconds);
-            return;
-        }
-
-        _periodicReportCts = new CancellationTokenSource();
-        var token = _periodicReportCts.Token;
-
-        _periodicReportTask = Task.Run(async () =>
-        {
-            while (!token.IsCancellationRequested)
-            {
-                try
-                {
-                    await Task.Delay(TimeSpan.FromSeconds(Config.ReportIntervalSeconds), token).ConfigureAwait(false);
-
-                    if (_wsClient == null || !_wsClient.IsRegistered || _statsCollector == null)
-                    {
-                        continue;
-                    }
-
-                    // Safely gather game stats on game thread
-                    var payload = await _statsCollector.GetReportPayloadAsync().ConfigureAwait(false);
-                    await _wsClient.SendMessageAsync(MessageType.Report, payload, token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError(ex, "Failed to send periodic report");
-                }
-            }
-        }, token);
-    }
-
-    private void StopPeriodicReportLoop()
-    {
-        if (_periodicReportCts != null)
-        {
-            _periodicReportCts.Cancel();
-            try
-            {
-                _periodicReportTask?.Wait(TimeSpan.FromSeconds(2));
-            }
-            catch
-            {
-                // Ignore
-            }
-            _periodicReportCts.Dispose();
-            _periodicReportCts = null;
-        }
     }
 }
