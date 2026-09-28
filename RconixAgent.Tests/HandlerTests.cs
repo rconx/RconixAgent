@@ -38,17 +38,17 @@ public class HandlerTests
             var handler = new FileCommandHandler(null!, config);
 
             // 1. Test ListFiles
-            int listReqId = -101;
+            short listReqId = -101;
             var listReq = AgentMessage.CreateJson(listReqId, MessageType.ListFiles, new ListFilesRequest
             {
                 Path = "csgo",
                 Recursive = true
             });
 
-            var listResp = await handler.HandleAsync(listReq);
+            var listResp = await handler.ListFilesAsync(listReq);
             Assert.NotNull(listResp);
             Assert.Equal(listReqId, listResp.MessageId);
-            Assert.Equal(MessageType.ListFilesResponse, listResp.Type);
+            Assert.Equal(MessageType.ListFiles, listResp.Type);
 
             var listData = listResp.GetPayloadAsJson<ListFilesResponse>();
             Assert.NotNull(listData);
@@ -56,26 +56,26 @@ public class HandlerTests
             Assert.Contains(listData.Files, f => f.Name == "server.cfg" && !f.IsDirectory && f.Size == fileContent.Length);
 
             // 2. Test ReadFile (returns raw byte array)
-            int readReqId = -102;
+            short readReqId = -102;
             var readReq = AgentMessage.CreateJson(readReqId, MessageType.ReadFile, new ReadFileRequest
             {
                 Path = "csgo/cfg/server.cfg"
             });
 
-            var readResp = await handler.HandleAsync(readReq);
+            var readResp = await handler.ReadFileAsync(readReq);
             Assert.NotNull(readResp);
             Assert.Equal(readReqId, readResp.MessageId);
-            Assert.Equal(MessageType.ReadFileResponse, readResp.Type);
+            Assert.Equal(MessageType.ReadFile, readResp.Type);
             Assert.Equal(fileContent, readResp.Payload);
 
             // 3. Test ReadFile Not Found
-            int readNotFoundId = -103;
+            short readNotFoundId = -103;
             var readNotFoundReq = AgentMessage.CreateJson(readNotFoundId, MessageType.ReadFile, new ReadFileRequest
             {
                 Path = "non_existent.txt"
             });
 
-            var notFoundResp = await handler.HandleAsync(readNotFoundReq);
+            var notFoundResp = await handler.ReadFileAsync(readNotFoundReq);
             Assert.NotNull(notFoundResp);
             Assert.Equal(readNotFoundId, notFoundResp.MessageId);
             var errData = notFoundResp.GetPayloadAsJson<ReadFileResponse>();
@@ -94,8 +94,6 @@ public class HandlerTests
     [Fact]
     public async Task Test_MessageDispatcher_Routing()
     {
-        var dispatcher = new MessageDispatcher(NullLogger.Instance);
-
         string tempDir = Path.Combine(Path.GetTempPath(), "dispatcher_test_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDir);
 
@@ -103,15 +101,15 @@ public class HandlerTests
         {
             var config = new AgentConfig { AllowedFileRoot = tempDir };
             var fileHandler = new FileCommandHandler(null!, config);
-            dispatcher.RegisterHandler(fileHandler);
+            var dispatcher = new MessageDispatcher(null!, fileHandler, null!, NullLogger.Instance);
 
-            int reqId = -500;
+            short reqId = -500;
             var req = AgentMessage.CreateJson(reqId, MessageType.ListFiles, new ListFilesRequest { Path = "" });
 
             var resp = await dispatcher.DispatchAsync(req);
             Assert.NotNull(resp);
             Assert.Equal(reqId, resp.MessageId);
-            Assert.Equal(MessageType.ListFilesResponse, resp.Type);
+            Assert.Equal(MessageType.ListFiles, resp.Type);
         }
         finally
         {

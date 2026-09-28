@@ -16,7 +16,7 @@ namespace RconixAgent.Handlers;
 /// <summary>
 /// Handles LIST_FILES and READ_FILE messages with directory confinement security.
 /// </summary>
-public sealed class FileCommandHandler : IIncomingMessageHandler
+public sealed class FileCommandHandler
 {
     private readonly BasePlugin _plugin;
     private readonly AgentConfig _config;
@@ -27,16 +27,21 @@ public sealed class FileCommandHandler : IIncomingMessageHandler
         _config = config;
     }
 
-    public bool CanHandle(MessageType type) => type == MessageType.ListFiles || type == MessageType.ReadFile;
+    public Task<AgentMessage?> ListFilesAsync(AgentMessage message) => HandleSafelyAsync(message, HandleListFilesAsync);
 
-    public async Task<AgentMessage?> HandleAsync(AgentMessage message)
+    public Task<AgentMessage?> ReadFileAsync(AgentMessage message) => HandleSafelyAsync(message, HandleReadFileAsync);
+
+    private async Task<AgentMessage?> HandleSafelyAsync(AgentMessage message, Func<AgentMessage, Task<AgentMessage?>> handle)
     {
-        return message.Type switch
+        try
         {
-            MessageType.ListFiles => await HandleListFilesAsync(message).ConfigureAwait(false),
-            MessageType.ReadFile => await HandleReadFileAsync(message).ConfigureAwait(false),
-            _ => null
-        };
+            return await handle(message).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _plugin.Logger.LogError(ex, "Error while processing {Type} message ID {MessageId}", message.Type, message.MessageId);
+            return null;
+        }
     }
 
     private Task<AgentMessage?> HandleListFilesAsync(AgentMessage message)
@@ -67,7 +72,7 @@ public sealed class FileCommandHandler : IIncomingMessageHandler
 
         if (targetPath == null)
         {
-            return Task.FromResult<AgentMessage?>(AgentMessage.CreateJson(message.MessageId, MessageType.ListFilesResponse, new ListFilesResponse
+            return Task.FromResult<AgentMessage?>(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
             {
                 Success = false,
                 Path = requestedPath,
@@ -77,7 +82,7 @@ public sealed class FileCommandHandler : IIncomingMessageHandler
 
         if (!Directory.Exists(targetPath))
         {
-            return Task.FromResult<AgentMessage?>(AgentMessage.CreateJson(message.MessageId, MessageType.ListFilesResponse, new ListFilesResponse
+            return Task.FromResult<AgentMessage?>(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
             {
                 Success = false,
                 Path = requestedPath,
@@ -115,7 +120,7 @@ public sealed class FileCommandHandler : IIncomingMessageHandler
                 });
             }
 
-            return Task.FromResult<AgentMessage?>(AgentMessage.CreateJson(message.MessageId, MessageType.ListFilesResponse, new ListFilesResponse
+            return Task.FromResult<AgentMessage?>(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
             {
                 Success = true,
                 Path = Path.GetRelativePath(root, targetPath).Replace('\\', '/'),
@@ -125,7 +130,7 @@ public sealed class FileCommandHandler : IIncomingMessageHandler
         catch (Exception ex)
         {
             _plugin.Logger.LogError(ex, "Failed to list files in: {Path}", targetPath);
-            return Task.FromResult<AgentMessage?>(AgentMessage.CreateJson(message.MessageId, MessageType.ListFilesResponse, new ListFilesResponse
+            return Task.FromResult<AgentMessage?>(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
             {
                 Success = false,
                 Path = requestedPath,
@@ -160,7 +165,7 @@ public sealed class FileCommandHandler : IIncomingMessageHandler
 
         if (targetPath == null)
         {
-            return AgentMessage.CreateJson(message.MessageId, MessageType.ReadFileResponse, new ReadFileResponse
+            return AgentMessage.CreateJson(message.MessageId, MessageType.ReadFile, new ReadFileResponse
             {
                 Success = false,
                 Path = requestedPath,
@@ -170,7 +175,7 @@ public sealed class FileCommandHandler : IIncomingMessageHandler
 
         if (!File.Exists(targetPath))
         {
-            return AgentMessage.CreateJson(message.MessageId, MessageType.ReadFileResponse, new ReadFileResponse
+            return AgentMessage.CreateJson(message.MessageId, MessageType.ReadFile, new ReadFileResponse
             {
                 Success = false,
                 Path = requestedPath,
@@ -182,12 +187,12 @@ public sealed class FileCommandHandler : IIncomingMessageHandler
         {
             // Transmit file content as raw binary bytes in the message body
             byte[] fileBytes = await File.ReadAllBytesAsync(targetPath).ConfigureAwait(false);
-            return AgentMessage.CreateBinary(message.MessageId, MessageType.ReadFileResponse, fileBytes);
+            return AgentMessage.CreateBinary(message.MessageId, MessageType.ReadFile, fileBytes);
         }
         catch (Exception ex)
         {
             _plugin.Logger.LogError(ex, "Failed to read file: {Path}", targetPath);
-            return AgentMessage.CreateJson(message.MessageId, MessageType.ReadFileResponse, new ReadFileResponse
+            return AgentMessage.CreateJson(message.MessageId, MessageType.ReadFile, new ReadFileResponse
             {
                 Success = false,
                 Path = requestedPath,

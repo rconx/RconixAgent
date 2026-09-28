@@ -27,10 +27,12 @@ public sealed class ConnectPayload
     public string Map { get; set; } = string.Empty;
 
     [JsonPropertyName("server_ip")]
-    public string ServerIp { get; set; } = string.Empty;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ServerIp { get; set; }
 
     [JsonPropertyName("port")]
-    public int Port { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Port { get; set; }
 
     [JsonPropertyName("cpu_usage")]
     public double CpuUsage { get; set; }
@@ -44,3 +46,13 @@ public sealed class ConnectPayload
     [JsonPropertyName("plugins")]
     public List<PluginInfo> Plugins { get; set; } = new();
 }
+
+public sealed class ConnectResponse
+{
+    [JsonPropertyName("success")]
+    public bool Success { get; set; } = false;
+
+    [JsonPropertyName("error")]
+    public string? Error { get; set; }
+}
+

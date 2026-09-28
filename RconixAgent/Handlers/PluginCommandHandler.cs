@@ -17,7 +17,7 @@ namespace RconixAgent.Handlers;
 /// <summary>
 /// Handles UNLOAD_PLUGIN, RELOAD_PLUGIN, and LOAD_PLUGIN (with binary/base64 payload).
 /// </summary>
-public sealed class PluginCommandHandler : IIncomingMessageHandler
+public sealed class PluginCommandHandler
 {
     private readonly BasePlugin _plugin;
     private readonly StatsCollector _statsCollector;
@@ -28,20 +28,23 @@ public sealed class PluginCommandHandler : IIncomingMessageHandler
         _statsCollector = statsCollector;
     }
 
-    public bool CanHandle(MessageType type) =>
-        type == MessageType.UnloadPlugin ||
-        type == MessageType.ReloadPlugin ||
-        type == MessageType.LoadPlugin;
+    public Task<AgentMessage?> UnloadPluginAsync(AgentMessage message) => HandleSafelyAsync(message, HandleUnloadPluginAsync);
 
-    public async Task<AgentMessage?> HandleAsync(AgentMessage message)
+    public Task<AgentMessage?> ReloadPluginAsync(AgentMessage message) => HandleSafelyAsync(message, HandleReloadPluginAsync);
+
+    public Task<AgentMessage?> LoadPluginAsync(AgentMessage message) => HandleSafelyAsync(message, HandleLoadPluginAsync);
+
+    private async Task<AgentMessage?> HandleSafelyAsync(AgentMessage message, Func<AgentMessage, Task<AgentMessage?>> handle)
     {
-        return message.Type switch
+        try
         {
-            MessageType.UnloadPlugin => await HandleUnloadPluginAsync(message).ConfigureAwait(false),
-            MessageType.ReloadPlugin => await HandleReloadPluginAsync(message).ConfigureAwait(false),
-            MessageType.LoadPlugin => await HandleLoadPluginAsync(message).ConfigureAwait(false),
-            _ => null
-        };
+            return await handle(message).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _plugin.Logger.LogError(ex, "Error while processing {Type} message ID {MessageId}", message.Type, message.MessageId);
+            return null;
+        }
     }
 
     private async Task<AgentMessage?> HandleUnloadPluginAsync(AgentMessage message)
@@ -50,7 +53,7 @@ public sealed class PluginCommandHandler : IIncomingMessageHandler
 
         if (string.IsNullOrWhiteSpace(pluginName))
         {
-            return AgentMessage.CreateJson(message.MessageId, MessageType.UnloadPluginResponse, new PluginActionResponse
+            return AgentMessage.CreateJson(message.MessageId, MessageType.UnloadPlugin, new PluginActionResponse
             {
                 Success = false,
                 PluginName = string.Empty,
@@ -90,7 +93,7 @@ public sealed class PluginCommandHandler : IIncomingMessageHandler
         });
 
         var res = await tcs.Task.ConfigureAwait(false);
-        return AgentMessage.CreateJson(message.MessageId, MessageType.UnloadPluginResponse, res);
+        return AgentMessage.CreateJson(message.MessageId, MessageType.UnloadPlugin, res);
     }
 
     private async Task<AgentMessage?> HandleReloadPluginAsync(AgentMessage message)
@@ -99,7 +102,7 @@ public sealed class PluginCommandHandler : IIncomingMessageHandler
 
         if (string.IsNullOrWhiteSpace(pluginName))
         {
-            return AgentMessage.CreateJson(message.MessageId, MessageType.ReloadPluginResponse, new PluginActionResponse
+            return AgentMessage.CreateJson(message.MessageId, MessageType.ReloadPlugin, new PluginActionResponse
             {
                 Success = false,
                 PluginName = string.Empty,
@@ -139,7 +142,7 @@ public sealed class PluginCommandHandler : IIncomingMessageHandler
         });
 
         var res = await tcs.Task.ConfigureAwait(false);
-        return AgentMessage.CreateJson(message.MessageId, MessageType.ReloadPluginResponse, res);
+        return AgentMessage.CreateJson(message.MessageId, MessageType.ReloadPlugin, res);
     }
 
     private async Task<AgentMessage?> HandleLoadPluginAsync(AgentMessage message)
@@ -195,7 +198,7 @@ public sealed class PluginCommandHandler : IIncomingMessageHandler
 
         if (string.IsNullOrWhiteSpace(pluginName) || pluginBytes == null || pluginBytes.Length == 0)
         {
-            return AgentMessage.CreateJson(message.MessageId, MessageType.LoadPluginResponse, new PluginActionResponse
+            return AgentMessage.CreateJson(message.MessageId, MessageType.LoadPlugin, new PluginActionResponse
             {
                 Success = false,
                 PluginName = pluginName,
@@ -222,7 +225,7 @@ public sealed class PluginCommandHandler : IIncomingMessageHandler
         catch (Exception ex)
         {
             _plugin.Logger.LogError(ex, "Failed to write plugin DLL to disk: {Path}", targetFile);
-            return AgentMessage.CreateJson(message.MessageId, MessageType.LoadPluginResponse, new PluginActionResponse
+            return AgentMessage.CreateJson(message.MessageId, MessageType.LoadPlugin, new PluginActionResponse
             {
                 Success = false,
                 PluginName = pluginName,
@@ -261,7 +264,7 @@ public sealed class PluginCommandHandler : IIncomingMessageHandler
         });
 
         var res = await tcs.Task.ConfigureAwait(false);
-        return AgentMessage.CreateJson(message.MessageId, MessageType.LoadPluginResponse, res);
+        return AgentMessage.CreateJson(message.MessageId, MessageType.LoadPlugin, res);
     }
 
     private static string ExtractPluginName(AgentMessage message)

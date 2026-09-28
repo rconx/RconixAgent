@@ -12,26 +12,25 @@ public class ProtocolTests
     [Fact]
     public void Test_Header_Layout_And_Endianness()
     {
-        int expectedId = 42;
-        short expectedType = (short)MessageType.Connect; // 1
+        short expectedId = 42;
+        byte expectedType = (byte)MessageType.Connect; // 1
         byte[] payload = Encoding.UTF8.GetBytes("{\"test\": true}");
 
         var msg = new AgentMessage(expectedId, expectedType, payload);
         byte[] bytes = msg.ToBytes();
 
-        // Total length must be 4 + 2 + payload.Length
-        Assert.Equal(6 + payload.Length, bytes.Length);
+        // Total length must be 2 + 1 + payload.Length
+        Assert.Equal(3 + payload.Length, bytes.Length);
 
-        // First 4 bytes: int32 Big-Endian
-        int parsedId = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(0, 4));
+        // First 2 bytes: int16 Big-Endian
+        short parsedId = BinaryPrimitives.ReadInt16BigEndian(bytes.AsSpan(0, 2));
         Assert.Equal(expectedId, parsedId);
 
-        // Next 2 bytes: int16 Big-Endian
-        short parsedType = BinaryPrimitives.ReadInt16BigEndian(bytes.AsSpan(4, 2));
-        Assert.Equal(expectedType, parsedType);
+        // Next byte: message type
+        Assert.Equal(expectedType, bytes[2]);
 
         // Remaining bytes: payload
-        string parsedJson = Encoding.UTF8.GetString(bytes.AsSpan(6));
+        string parsedJson = Encoding.UTF8.GetString(bytes.AsSpan(3));
         Assert.Equal("{\"test\": true}", parsedJson);
     }
 
@@ -39,8 +38,8 @@ public class ProtocolTests
     public void Test_Server_Negative_Message_Id()
     {
         // "For the messages, that are sent from the server, negative ID will be used."
-        int serverId = -105;
-        short typeCode = (short)MessageType.ExecCommand;
+        short serverId = -105;
+        byte typeCode = (byte)MessageType.ExecCommand;
         byte[] rawPayload = Encoding.UTF8.GetBytes("{\"command\":\"changelevel de_dust2\"}");
 
         var serverMsg = new AgentMessage(serverId, typeCode, rawPayload);
@@ -56,22 +55,22 @@ public class ProtocolTests
     public void Test_Binary_Payload_Serialization()
     {
         // For transmitting file content as raw byte array
-        int messageId = 999;
+        short messageId = 999;
         byte[] binaryData = new byte[] { 0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02, 0x03, 0x04 };
 
-        var msg = AgentMessage.CreateBinary(messageId, MessageType.ReadFileResponse, binaryData);
+        var msg = AgentMessage.CreateBinary(messageId, MessageType.ReadFile, binaryData);
         byte[] serialized = msg.ToBytes();
 
         var restored = AgentMessage.FromBytes(serialized);
         Assert.Equal(messageId, restored.MessageId);
-        Assert.Equal(MessageType.ReadFileResponse, restored.Type);
+        Assert.Equal(MessageType.ReadFile, restored.Type);
         Assert.Equal(binaryData, restored.Payload);
     }
 
     [Fact]
     public void Test_Json_Payload_Serialization()
     {
-        int messageId = 1;
+        short messageId = 1;
         var connectPayload = new ConnectPayload
         {
             AuthToken = "secret-token-123",

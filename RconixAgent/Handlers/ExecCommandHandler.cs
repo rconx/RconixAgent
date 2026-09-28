@@ -12,7 +12,7 @@ namespace RconixAgent.Handlers;
 /// <summary>
 /// Handles EXEC_COMMAND messages, dispatching them to the main game thread.
 /// </summary>
-public sealed class ExecCommandHandler : IIncomingMessageHandler
+public sealed class ExecCommandHandler
 {
     private readonly BasePlugin _plugin;
 
@@ -21,9 +21,20 @@ public sealed class ExecCommandHandler : IIncomingMessageHandler
         _plugin = plugin;
     }
 
-    public bool CanHandle(MessageType type) => type == MessageType.ExecCommand;
+    public async Task<AgentMessage?> ExecCommandAsync(AgentMessage message)
+    {
+        try
+        {
+            return await HandleExecCommandAsync(message).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _plugin.Logger.LogError(ex, "Error while processing {Type} message ID {MessageId}", message.Type, message.MessageId);
+            return null;
+        }
+    }
 
-    public async Task<AgentMessage?> HandleAsync(AgentMessage message)
+    private async Task<AgentMessage?> HandleExecCommandAsync(AgentMessage message)
     {
         string commandToRun = string.Empty;
 
@@ -46,7 +57,7 @@ public sealed class ExecCommandHandler : IIncomingMessageHandler
 
         if (string.IsNullOrWhiteSpace(commandToRun))
         {
-            return AgentMessage.CreateJson(message.MessageId, MessageType.ExecCommandResponse, new ExecCommandResponse
+            return AgentMessage.CreateJson(message.MessageId, MessageType.ExecCommand, new ExecCommandResponse
             {
                 Success = false,
                 Command = string.Empty,
@@ -84,6 +95,6 @@ public sealed class ExecCommandHandler : IIncomingMessageHandler
         });
 
         var response = await tcs.Task.ConfigureAwait(false);
-        return AgentMessage.CreateJson(message.MessageId, MessageType.ExecCommandResponse, response);
+        return AgentMessage.CreateJson(message.MessageId, MessageType.ExecCommand, response);
     }
 }

@@ -7,40 +7,42 @@ namespace RconixAgent.Protocol;
 
 /// <summary>
 /// Represents a protocol message formatted as:
-/// - 4 bytes: signed 32-bit integer Message ID (Big-Endian network byte order)
-/// - 2 bytes: signed 16-bit integer Message Type Code (Big-Endian)
+/// - 2 bytes: signed 16-bit integer Message ID (Big-Endian network byte order).
+///   Positive IDs are used for agent-initiated messages, negative IDs for server-initiated messages.
+/// - 1 byte: Message Type Code
 /// - Remaining bytes: Message Payload (UTF-8 JSON or binary data)
+/// A response is sent with the same message ID and message type as the request it answers.
 /// </summary>
 public sealed class AgentMessage
 {
-    public const int HeaderSize = 6;
+    public const int HeaderSize = 3;
 
-    public int MessageId { get; set; }
-    public short TypeCode { get; set; }
+    public short MessageId { get; set; }
+    public byte TypeCode { get; set; }
     public byte[] Payload { get; set; }
 
     public MessageType Type => (MessageType)TypeCode;
 
-    public AgentMessage(int messageId, short typeCode, byte[]? payload = null)
+    public AgentMessage(short messageId, byte typeCode, byte[]? payload = null)
     {
         MessageId = messageId;
         TypeCode = typeCode;
         Payload = payload ?? Array.Empty<byte>();
     }
 
-    public AgentMessage(int messageId, MessageType type, byte[]? payload = null)
-        : this(messageId, (short)type, payload)
+    public AgentMessage(short messageId, MessageType type, byte[]? payload = null)
+        : this(messageId, (byte)type, payload)
     {
     }
 
     /// <summary>
-    /// Serializes this message into raw bytes: [4 bytes ID][2 bytes TypeCode][Payload].
+    /// Serializes this message into raw bytes: [2 bytes ID][1 byte TypeCode][Payload].
     /// </summary>
     public byte[] ToBytes()
     {
         var buffer = new byte[HeaderSize + Payload.Length];
-        BinaryPrimitives.WriteInt32BigEndian(buffer.AsSpan(0, 4), MessageId);
-        BinaryPrimitives.WriteInt16BigEndian(buffer.AsSpan(4, 2), TypeCode);
+        BinaryPrimitives.WriteInt16BigEndian(buffer.AsSpan(0, 2), MessageId);
+        buffer[2] = TypeCode;
         if (Payload.Length > 0)
         {
             Payload.CopyTo(buffer.AsSpan(HeaderSize));
@@ -50,7 +52,6 @@ public sealed class AgentMessage
 
     /// <summary>
     /// Deserializes a raw byte array into an AgentMessage.
-    /// Also supports little-endian fallback if needed.
     /// </summary>
     public static AgentMessage FromBytes(ReadOnlySpan<byte> data)
     {
@@ -59,8 +60,8 @@ public sealed class AgentMessage
             throw new ArgumentException($"Data is too short to contain a valid header ({data.Length} < {HeaderSize})", nameof(data));
         }
 
-        int messageId = BinaryPrimitives.ReadInt32BigEndian(data[..4]);
-        short typeCode = BinaryPrimitives.ReadInt16BigEndian(data.Slice(4, 2));
+        short messageId = BinaryPrimitives.ReadInt16BigEndian(data[..2]);
+        byte typeCode = data[2];
 
         byte[] payload;
         if (data.Length > HeaderSize)
@@ -96,7 +97,7 @@ public sealed class AgentMessage
     /// <summary>
     /// Factory method to create an AgentMessage with a JSON payload.
     /// </summary>
-    public static AgentMessage CreateJson<T>(int messageId, MessageType type, T data, JsonSerializerOptions? options = null)
+    public static AgentMessage CreateJson<T>(short messageId, MessageType type, T data, JsonSerializerOptions? options = null)
     {
         byte[] jsonBytes = JsonSerializer.SerializeToUtf8Bytes(data, options ?? DefaultJsonOptions);
         return new AgentMessage(messageId, type, jsonBytes);
@@ -105,7 +106,7 @@ public sealed class AgentMessage
     /// <summary>
     /// Factory method to create an AgentMessage with raw binary payload.
     /// </summary>
-    public static AgentMessage CreateBinary(int messageId, MessageType type, byte[] rawBytes)
+    public static AgentMessage CreateBinary(short messageId, MessageType type, byte[] rawBytes)
     {
         return new AgentMessage(messageId, type, rawBytes);
     }

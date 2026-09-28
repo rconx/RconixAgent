@@ -9,25 +9,12 @@ namespace RconixAgent.Tests;
 
 public class ConfigAndSecurityTests
 {
-    [Theory]
-    [InlineData("http://localhost:8080/cs2/cssharp", "ws://localhost:8080/cs2/cssharp")]
-    [InlineData("https://panel.example.com/cs2/cssharp", "wss://panel.example.com/cs2/cssharp")]
-    [InlineData("ws://127.0.0.1:9000/agent", "ws://127.0.0.1:9000/agent")]
-    [InlineData("wss://secure.example.com/ws", "wss://secure.example.com/ws")]
-    [InlineData("", "ws://localhost:8080/cs2/cssharp")]
-    public void Test_NormalizeWebSocketUri(string input, string expected)
-    {
-        var uri = AgentWebSocketClient.NormalizeWebSocketUri(input);
-        Assert.Equal(expected, uri.ToString());
-    }
-
     [Fact]
     public void Test_Default_Config_Values()
     {
         var config = new AgentConfig();
         Assert.Equal("http://localhost:8080/cs2/cssharp", config.ServerUrl);
         Assert.Equal(60, config.ReportIntervalSeconds);
-        Assert.Equal("1.0.0", config.AgentVersion);
         Assert.True(config.SendConsoleLogs);
     }
 

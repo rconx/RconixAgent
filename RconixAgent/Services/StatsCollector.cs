@@ -73,7 +73,7 @@ public sealed class StatsCollector
         return new ConnectPayload
         {
             AuthToken = _config.AuthToken,
-            AgentVersion = _config.AgentVersion,
+            AgentVersion = _plugin.ModuleVersion,
             CounterStrikeVersion = GetCounterStrikeVersion(),
             CounterStrikeSharpVersion = GetCounterStrikeSharpVersion(),
             MetamodVersion = GetMetamodVersion(),
@@ -329,42 +329,35 @@ public sealed class StatsCollector
         }
     }
 
-    public string GetServerIp()
+    /// <summary>
+    /// Resolves the server's IP address from game convars. Returns null if it cannot be determined.
+    /// </summary>
+    public string? GetServerIp()
     {
-        if (!string.IsNullOrWhiteSpace(_config.ServerIp))
+        foreach (var name in new[] { "net_public_adr", "ip" })
         {
-            return _config.ServerIp;
-        }
-
-        try
-        {
-            var netPublicAdr = ConVar.Find("net_public_adr")?.StringValue;
-            if (!string.IsNullOrWhiteSpace(netPublicAdr) && netPublicAdr != "0.0.0.0")
+            try
             {
-                return netPublicAdr;
+                var value = ConVar.Find(name)?.StringValue;
+                if (!string.IsNullOrWhiteSpace(value) && value != "0.0.0.0")
+                {
+                    return value;
+                }
             }
-
-            var ipCv = ConVar.Find("ip")?.StringValue;
-            if (!string.IsNullOrWhiteSpace(ipCv) && ipCv != "0.0.0.0")
+            catch
             {
-                return ipCv;
+                // Ignore
             }
         }
-        catch
-        {
-            // Ignore
-        }
 
-        return "127.0.0.1";
+        return null;
     }
 
-    public int GetServerPort()
+    /// <summary>
+    /// Resolves the server's game port from the hostport convar. Returns null if it cannot be determined.
+    /// </summary>
+    public int? GetServerPort()
     {
-        if (_config.ServerPort > 0)
-        {
-            return _config.ServerPort;
-        }
-
         try
         {
             var hostPort = ConVar.Find("hostport");
@@ -379,7 +372,7 @@ public sealed class StatsCollector
             // Ignore
         }
 
-        return 27015;
+        return null;
     }
 
     /// <summary>

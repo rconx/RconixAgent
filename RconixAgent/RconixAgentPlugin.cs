@@ -52,25 +52,21 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
 
         // Initialize Services
         _statsCollector = new StatsCollector(this, Config);
-        _messageDispatcher = new MessageDispatcher(Logger);
-
-        // Register Command Handlers
-        _messageDispatcher.RegisterHandler(new ExecCommandHandler(this));
-        _messageDispatcher.RegisterHandler(new FileCommandHandler(this, Config));
-        _messageDispatcher.RegisterHandler(new PluginCommandHandler(this, _statsCollector));
+        _messageDispatcher = new MessageDispatcher(
+            new ExecCommandHandler(this),
+            new FileCommandHandler(this, Config),
+            new PluginCommandHandler(this, _statsCollector),
+            Logger);
 
         // Initialize WebSocket Client
         _wsClient = new AgentWebSocketClient(Config, _statsCollector, _messageDispatcher, Logger);
 
-        // Initialize and Start Console Log Streaming
-        _consoleLogService = new ConsoleLogService(Config, async msg =>
+        // Initialize and Start Console Log Streaming if enabled
+        if (Config.SendConsoleLogs)
         {
-            if (_wsClient != null)
-            {
-                await _wsClient.SendMessageAsync(msg).ConfigureAwait(false);
-            }
-        }, Logger);
-        _consoleLogService.Start();
+            _consoleLogService = new ConsoleLogService(_wsClient, Logger);
+            _consoleLogService.Start();
+        }
 
         // Hook Player Connect & Disconnect Events
         RegisterEventHandler<EventPlayerConnectFull>(OnPlayerConnectFull);
@@ -136,12 +132,7 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
             IpAddress = player.IpAddress ?? string.Empty
         };
 
-        if (_wsClient != null)
-        {
-            int msgId = _wsClient.NextMessageId();
-            var msg = AgentMessage.CreateJson(msgId, MessageType.PlayerConnect, eventPayload);
-            _ = _wsClient.SendMessageAsync(msg);
-        }
+        _ = _wsClient?.SendMessageAsync(MessageType.PlayerConnect, eventPayload);
 
         return HookResult.Continue;
     }
@@ -179,12 +170,7 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
             Reason = @event.Reason.ToString()
         };
 
-        if (_wsClient != null)
-        {
-            int msgId = _wsClient.NextMessageId();
-            var msg = AgentMessage.CreateJson(msgId, MessageType.PlayerDisconnect, eventPayload);
-            _ = _wsClient.SendMessageAsync(msg);
-        }
+        _ = _wsClient?.SendMessageAsync(MessageType.PlayerDisconnect, eventPayload);
 
         return HookResult.Continue;
     }
@@ -208,17 +194,14 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
                 {
                     await Task.Delay(TimeSpan.FromSeconds(Config.ReportIntervalSeconds), token).ConfigureAwait(false);
 
-                    if (_wsClient == null || !_wsClient.IsConnected || _statsCollector == null)
+                    if (_wsClient == null || !_wsClient.IsRegistered || _statsCollector == null)
                     {
                         continue;
                     }
 
                     // Safely gather game stats on game thread
                     var payload = await _statsCollector.GetReportPayloadAsync().ConfigureAwait(false);
-                    int msgId = _wsClient.NextMessageId();
-                    var msg = AgentMessage.CreateJson(msgId, MessageType.Report, payload);
-
-                    await _wsClient.SendMessageAsync(msg, token).ConfigureAwait(false);
+                    await _wsClient.SendMessageAsync(MessageType.Report, payload, token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {

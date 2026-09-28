@@ -5,7 +5,6 @@ using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using RconixAgent.Config;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
 
@@ -16,8 +15,7 @@ namespace RconixAgent.Services;
 /// </summary>
 public sealed class ConsoleLogService : IDisposable
 {
-    private readonly AgentConfig _config;
-    private readonly Func<AgentMessage, ValueTask> _sendAsync;
+    private readonly AgentWebSocketClient _wsClient;
     private readonly ILogger _pluginLogger;
 
     private readonly Channel<ConsoleLogPayload> _logChannel = Channel.CreateBounded<ConsoleLogPayload>(new BoundedChannelOptions(2000)
@@ -29,22 +27,15 @@ public sealed class ConsoleLogService : IDisposable
     private Task? _processingTask;
     private TextWriter? _originalConsoleOut;
     private ConsoleLogCaptureWriter? _captureWriter;
-    private int _logCounter = 10000;
 
-    public ConsoleLogService(AgentConfig config, Func<AgentMessage, ValueTask> sendAsync, ILogger pluginLogger)
+    public ConsoleLogService(AgentWebSocketClient wsClient, ILogger pluginLogger)
     {
-        _config = config;
-        _sendAsync = sendAsync;
+        _wsClient = wsClient;
         _pluginLogger = pluginLogger;
     }
 
     public void Start()
     {
-        if (!_config.SendConsoleLogs)
-        {
-            return;
-        }
-
         // Hook Console.Out
         try
         {
@@ -63,7 +54,6 @@ public sealed class ConsoleLogService : IDisposable
 
     public void EnqueueLog(string message, string level = "INFO")
     {
-        if (!_config.SendConsoleLogs) return;
         if (string.IsNullOrWhiteSpace(message)) return;
 
         // Skip internal agent log echo to prevent recursion loops
@@ -94,9 +84,7 @@ public sealed class ConsoleLogService : IDisposable
                 {
                     try
                     {
-                        int id = Interlocked.Increment(ref _logCounter);
-                        var msg = AgentMessage.CreateJson(id, MessageType.ConsoleLog, logItem);
-                        await _sendAsync(msg).ConfigureAwait(false);
+                        await _wsClient.SendMessageAsync(MessageType.ConsoleLog, logItem, token).ConfigureAwait(false);
                     }
                     catch
                     {
