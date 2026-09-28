@@ -8,6 +8,7 @@ using RconixAgent.Handlers;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
 using RconixAgent.Services;
+using RconixAgent.Utils;
 
 namespace RconixAgent;
 
@@ -80,18 +81,8 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         _consoleLogService = null;
 
         // Disconnect WebSocket
-        if (_wsClient != null)
-        {
-            try
-            {
-                _wsClient.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            }
-            catch (Exception ex)
-            {
-                Logger.LogWarning(ex, "Error while stopping WebSocket client during unload");
-            }
-            _wsClient = null;
-        }
+        _wsClient?.Dispose();
+        _wsClient = null;
 
         Logger.LogInformation("RconixAgent unloaded.");
     }
@@ -107,17 +98,13 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         int slot = player.Slot;
         _statsCollector?.RecordPlayerConnected(slot);
 
-        string steamId = player.AuthorizedSteamID?.SteamId64.ToString() 
-                         ?? (player.SteamID != 0 ? player.SteamID.ToString() : (player.IsBot ? "BOT" : "UNKNOWN"));
-
-        var eventPayload = new PlayerEventPayload
+        var eventPayload = new PlayerConnectedEventPayload
         {
             Slot = slot,
             Nickname = player.PlayerName ?? "Unknown",
-            SteamId = steamId,
+            SteamId = PlayerUtils.ResolveSteamId(player),
             IpAddress = player.IpAddress ?? string.Empty
         };
-
         _ = _wsClient?.SendMessageAsync(MessageType.PlayerConnect, eventPayload);
 
         return HookResult.Continue;
@@ -130,31 +117,12 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
 
         _statsCollector?.RecordPlayerDisconnected(slot);
 
-        string steamId = "UNKNOWN";
-        if (player?.AuthorizedSteamID != null)
-        {
-            steamId = player.AuthorizedSteamID.SteamId64.ToString();
-        }
-        else if (player != null && player.SteamID != 0)
-        {
-            steamId = player.SteamID.ToString();
-        }
-        else if (@event.Xuid != 0)
-        {
-            steamId = @event.Xuid.ToString();
-        }
-
-        string nickname = player?.PlayerName ?? @event.Name ?? "Unknown";
-
-        var eventPayload = new PlayerEventPayload
+        var eventPayload = new PlayerDisconnectedEventPayload
         {
             Slot = slot,
-            Nickname = nickname,
-            SteamId = steamId,
-            IpAddress = player?.IpAddress ?? string.Empty,
+            SteamId = PlayerUtils.ResolveSteamId(player),
             Reason = @event.Reason.ToString()
         };
-
         _ = _wsClient?.SendMessageAsync(MessageType.PlayerDisconnect, eventPayload);
 
         return HookResult.Continue;

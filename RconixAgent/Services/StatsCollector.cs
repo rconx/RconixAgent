@@ -15,6 +15,7 @@ using Microsoft.Extensions.Logging;
 using System.Text.RegularExpressions;
 using RconixAgent.Config;
 using RconixAgent.Protocol.Models;
+using RconixAgent.Utils;
 
 namespace RconixAgent.Services;
 
@@ -374,8 +375,7 @@ public sealed class StatsCollector
             {
                 if (controller == null || !controller.IsValid) continue;
 
-                var steamId = controller.AuthorizedSteamID?.SteamId64.ToString() 
-                              ?? (controller.SteamID != 0 ? controller.SteamID.ToString() : (controller.IsBot ? "BOT" : "UNKNOWN"));
+                var steamId = PlayerUtils.ResolveSteamId(controller);
 
                 double connTime = 0.0;
                 if (_playerConnectTimes.TryGetValue(controller.Slot, out var connectUtc))

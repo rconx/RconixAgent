@@ -16,7 +16,7 @@ namespace RconixAgent.Services;
 /// Manages the WebSocket connection lifecycle: connecting, registering the agent with a CONNECT message,
 /// sending/receiving binary protocol messages, and automatic reconnection.
 /// </summary>
-public sealed class AgentWebSocketClient : IAsyncDisposable
+public sealed class AgentWebSocketClient : IAsyncDisposable, IDisposable
 {
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
 
@@ -331,5 +331,17 @@ public sealed class AgentWebSocketClient : IAsyncDisposable
 
         // _lifetimeCts and _sendLock are intentionally not disposed: in-flight background operations
         // may still observe them while unwinding after cancellation.
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Error while stopping WebSocket client during unload");
+        }
     }
 }
