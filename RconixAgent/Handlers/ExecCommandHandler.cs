@@ -71,11 +71,11 @@ public sealed class ExecCommandHandler
             {
                 _plugin.Logger.LogError(ex, "Failed to execute console command: {Command}", commandToRun);
 
-                string message = ex.Message;
+                string errMessage = ex.Message;
                 response = new ExecCommandResponse
                 {
                     Success = false,
-                    Error = message.Length > 200 ? message[..200] : message
+                    Error = errMessage.Length > 200 ? errMessage[..200] : errMessage
                 };
             }
 

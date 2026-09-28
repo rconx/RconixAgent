@@ -9,7 +9,7 @@ public static class PlayerUtils
     /// </summary>
     public static string ResolveSteamId(CCSPlayerController? player)
     {
-        if (player == null)
+        if (player == null || !player.IsValid)
         {
             return "UNKNOWN";
         }

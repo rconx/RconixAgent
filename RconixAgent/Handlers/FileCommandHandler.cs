@@ -44,8 +44,8 @@ public sealed class FileCommandHandler
             return;
         }
 
-        string requestedPath = string.Empty;
-        bool recursive = false;
+        string requestedPath = req.Path ?? string.Empty;
+        bool recursive = req.Recursive;
 
         string root = GetAllowedRoot();
         string? targetPath = ResolveSafePath(root, requestedPath);
@@ -125,7 +125,7 @@ public sealed class FileCommandHandler
             _ = _wsClient.SendAsync(AgentMessage.CreateJson(message.MessageId, MessageType.ReadFile, new ReadFileResponse
             {
                 Success = false,
-                Error = "Failed to parse the requets."
+                Error = "Failed to parse the request."
             }));
             return;
         }

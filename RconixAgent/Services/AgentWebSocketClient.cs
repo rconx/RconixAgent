@@ -64,20 +64,6 @@ public sealed class AgentWebSocketClient : IAsyncDisposable, IDisposable
     }
 
     /// <summary>
-    /// Sends an agent-initiated message with a JSON payload and a newly generated message ID.
-    /// The message is dropped if the agent is not registered with the server yet.
-    /// </summary>
-    public ValueTask SendMessageAsync<T>(MessageType type, T payload, CancellationToken cancellationToken = default)
-    {
-        if (!_isRegistered)
-        {
-            return ValueTask.CompletedTask;
-        }
-
-        return SendAsync(AgentMessage.CreateJson(NextMessageId(), type, payload), cancellationToken);
-    }
-
-    /// <summary>
     /// Generates next unique positive message ID for client-initiated messages.
     /// </summary>
     private short NextMessageId()
@@ -206,13 +192,27 @@ public sealed class AgentWebSocketClient : IAsyncDisposable, IDisposable
             _lifetimeCts.Cancel();
         }
     }
+    
+    /// <summary>
+    /// Sends an agent-initiated message with a JSON payload and a newly generated message ID.
+    /// The message is dropped if the agent is not registered with the server yet.
+    /// </summary>
+    public ValueTask SendAsync<T>(MessageType type, T payload, CancellationToken cancellationToken = default)
+    {
+        if (!_isRegistered)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        return SendAsync(AgentMessage.CreateJson(NextMessageId(), type, payload), cancellationToken);
+    }
 
     /// <summary>
     /// Thread-safe send of an AgentMessage over the current WebSocket connection.
     /// </summary>
     public async ValueTask SendAsync(AgentMessage message, CancellationToken cancellationToken = default)
     {
-        if (!_isRegistered)
+        if (!_isRegistered && message.Type != MessageType.Connect)
         {
             return;
         }
@@ -289,7 +289,7 @@ public sealed class AgentWebSocketClient : IAsyncDisposable, IDisposable
                     continue;
                 }
 
-                Dispatcher?.DispatchAsync(agentMessage);
+                Dispatcher?.Dispatch(agentMessage);
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {

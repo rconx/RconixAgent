@@ -6,7 +6,7 @@ namespace RconixAgent.Protocol.Models;
 public sealed class ListFilesRequest
 {
     [JsonPropertyName("path")]
-    public string Path { get; set; } = string.Empty;
+    public string? Path { get; set; } = string.Empty;
 
     [JsonPropertyName("recursive")]
     public bool Recursive { get; set; } = false;

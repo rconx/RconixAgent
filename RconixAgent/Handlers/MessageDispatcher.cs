@@ -23,7 +23,7 @@ public sealed class MessageDispatcher
         _logger = logger;
     }
 
-    public void DispatchAsync(AgentMessage message)
+    public void Dispatch(AgentMessage message)
     {
         _logger.LogDebug("Received message ID: {MessageId}, Type: {Type} ({TypeCode}), Payload size: {Length} bytes",
             message.MessageId, message.Type, message.TypeCode, message.Payload.Length);

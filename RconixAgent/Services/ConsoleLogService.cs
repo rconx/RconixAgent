@@ -84,7 +84,7 @@ public sealed class ConsoleLogService : IDisposable
                 {
                     try
                     {
-                        await _wsClient.SendMessageAsync(MessageType.ConsoleLog, logItem, token).ConfigureAwait(false);
+                        await _wsClient.SendAsync(MessageType.ConsoleLog, logItem, token).ConfigureAwait(false);
                     }
                     catch
                     {

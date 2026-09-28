@@ -58,7 +58,7 @@ public sealed class PeriodicReportService : IDisposable
         try
         {
             var payload = _statsCollector.GetReportPayload();
-            _ = _wsClient.SendMessageAsync(MessageType.Report, payload);
+            _ = _wsClient.SendAsync(MessageType.Report, payload);
         }
         catch (Exception ex)
         {

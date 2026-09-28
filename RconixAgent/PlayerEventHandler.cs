@@ -46,7 +46,7 @@ public sealed class PlayerEventHandler
             SteamId = PlayerUtils.ResolveSteamId(player),
             IpAddress = player.IpAddress ?? string.Empty
         };
-        _ = _wsClient.SendMessageAsync(MessageType.PlayerConnect, eventPayload);
+        _ = _wsClient.SendAsync(MessageType.PlayerConnect, eventPayload);
 
         return HookResult.Continue;
     }
@@ -64,7 +64,7 @@ public sealed class PlayerEventHandler
             SteamId = PlayerUtils.ResolveSteamId(player),
             Reason = @event.Reason.ToString()
         };
-        _ = _wsClient.SendMessageAsync(MessageType.PlayerDisconnect, eventPayload);
+        _ = _wsClient.SendAsync(MessageType.PlayerDisconnect, eventPayload);
 
         return HookResult.Continue;
     }
