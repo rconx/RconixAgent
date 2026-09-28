@@ -1,0 +1,12 @@
+## .NET Core
+[Bb]in/
+[Oo]bj/
+*.user
+*.userosscache
+*.sln.docstates
+
+## Rider / Visual Studio / IntelliJ
+.idea/
+.vscode/
+*.suo
+*.userprefs
