@@ -17,6 +17,9 @@ public sealed class ReportPayload
     [JsonPropertyName("map")]
     public string? Map { get; set; }
 
+    [JsonPropertyName("tick_time")]
+    public TickTimeInfo? TickTime { get; set; }
+
     [JsonPropertyName("players")]
     public required List<PlayerInfo> Players { get; set; }
 

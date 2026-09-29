@@ -34,7 +34,9 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
 
         // Initialize Services
         string gameDirectory = ResolveGameDirectory();
-        _statsCollector = new StatsCollector(this, Config, gameDirectory);
+        TickTimeTracker tickTimeTracker = new TickTimeTracker();
+        tickTimeTracker.Register(this);
+        _statsCollector = new StatsCollector(this, Config, gameDirectory, tickTimeTracker);
 
         // Initialize WebSocket Client; the CONNECT payload is gathered here since it requires the main game thread
         _wsClient = new AgentWebSocketClient(Config, _statsCollector.GetConnectPayload(), Logger);

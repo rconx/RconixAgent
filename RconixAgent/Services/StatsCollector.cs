@@ -25,13 +25,15 @@ public sealed class StatsCollector
     private readonly BasePlugin _plugin;
     private readonly AgentConfig _config;
     private readonly string _gameDirectory;
+    private readonly TickTimeTracker _tickTimeTracker;
     private readonly ConcurrentDictionary<int, long> _playerConnectTimes = new();
 
-    public StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory)
+    public StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory, TickTimeTracker tickTimeTracker)
     {
         _plugin = plugin;
         _config = config;
         _gameDirectory = gameDirectory;
+        _tickTimeTracker = tickTimeTracker;
     }
 
     /// <summary>
@@ -84,6 +86,7 @@ public sealed class StatsCollector
             MemoryUsage = SystemMetrics.GetMemoryUsage(),
             MaxPlayersLimit = GetMaxPlayers(),
             Map = GetCurrentMap(),
+            TickTime = _tickTimeTracker.GetAndReset(),
             Players = GetPlayersList(),
             Plugins = GetInstalledPlugins()
         };
