@@ -68,6 +68,8 @@ public sealed class StatsCollector
             Map = GetCurrentMap(),
             ServerIp = GetServerIp(),
             Port = GetServerPort(),
+            SendConsoleLogs = _config.SendConsoleLogs,
+            AllowRemoteExec = _config.AllowRemoteExec,
             CpuUsage = SystemMetrics.GetCpuUsage(),
             MemoryUsage = SystemMetrics.GetMemoryUsage(),
             Players = GetPlayersList(),

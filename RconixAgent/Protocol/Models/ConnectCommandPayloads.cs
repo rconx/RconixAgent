@@ -34,6 +34,12 @@ public sealed class ConnectPayload
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Port { get; set; }
 
+    [JsonPropertyName("send_console_logs")]
+    public bool SendConsoleLogs { get; set; }
+
+    [JsonPropertyName("allow_remote_exec")]
+    public bool AllowRemoteExec { get; set; }
+
     [JsonPropertyName("cpu_usage")]
     public double CpuUsage { get; set; }
 
