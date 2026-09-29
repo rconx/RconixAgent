@@ -1,4 +1,5 @@
 using System;
+using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Timers;
 using Microsoft.Extensions.Logging;
@@ -10,6 +11,7 @@ namespace RconixAgent.Services;
 
 /// <summary>
 /// Service that periodically collects server stats and sends REPORT messages to the WebSocket server.
+/// Reporting starts with an immediate REPORT once the agent registers with the server and stops on disconnect.
 /// </summary>
 public sealed class PeriodicReportService : IDisposable
 {
@@ -20,6 +22,7 @@ public sealed class PeriodicReportService : IDisposable
     private readonly ILogger _logger;
 
     private Timer? _timer;
+    private volatile bool _isDisposed;
 
     public PeriodicReportService(
         BasePlugin plugin,
@@ -36,6 +39,9 @@ public sealed class PeriodicReportService : IDisposable
     }
 
     // TODO: handle server hibernation
+    /// <summary>
+    /// Subscribes to connection events. Must be called before the WebSocket client is started.
+    /// </summary>
     public void Start()
     {
         if (_config.ReportIntervalSeconds <= 0)
@@ -44,8 +50,30 @@ public sealed class PeriodicReportService : IDisposable
             return;
         }
 
+        _wsClient.Registered += OnRegistered;
+        _wsClient.Disconnected += OnDisconnected;
+    }
+
+    // Connection events are raised on background threads; timers and stats collection require the main game thread
+    private void OnRegistered() => Server.NextFrame(StartTimer);
+
+    private void OnDisconnected() => Server.NextFrame(StopTimer);
+
+    private void StartTimer()
+    {
+        if (_isDisposed) return;
+
+        StopTimer();
+        SendReport();
+
         // Timer callbacks run on the main game thread, so stats can be collected synchronously
         _timer = _plugin.AddTimer(_config.ReportIntervalSeconds, SendReport, TimerFlags.REPEAT);
+    }
+
+    private void StopTimer()
+    {
+        _timer?.Kill();
+        _timer = null;
     }
 
     private void SendReport()
@@ -68,7 +96,9 @@ public sealed class PeriodicReportService : IDisposable
 
     public void Dispose()
     {
-        _timer?.Kill();
-        _timer = null;
+        _isDisposed = true;
+        _wsClient.Registered -= OnRegistered;
+        _wsClient.Disconnected -= OnDisconnected;
+        StopTimer();
     }
 }

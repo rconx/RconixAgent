@@ -41,6 +41,16 @@ public sealed class AgentWebSocketClient : IDisposable
     /// </summary>
     public bool IsRegistered => _isRegistered;
 
+    /// <summary>
+    /// Raised on a background thread once the server has accepted the CONNECT message.
+    /// </summary>
+    public event Action? Registered;
+
+    /// <summary>
+    /// Raised on a background thread when a registered connection is lost.
+    /// </summary>
+    public event Action? Disconnected;
+
     public AgentWebSocketClient(
         AgentConfig config,
         ConnectPayload connectPayload,
@@ -116,11 +126,17 @@ public sealed class AgentWebSocketClient : IDisposable
         }
         finally
         {
+            bool wasRegistered = _isRegistered;
             _isRegistered = false;
             _webSocket = null;
             ScheduleTimer(_connectRetryTimer, Timeout.InfiniteTimeSpan);
             ws.Abort();
             ws.Dispose();
+
+            if (wasRegistered)
+            {
+                RaiseEvent(Disconnected, nameof(Disconnected));
+            }
         }
 
         if (!token.IsCancellationRequested)
@@ -183,6 +199,7 @@ public sealed class AgentWebSocketClient : IDisposable
             _isRegistered = true;
             ScheduleTimer(_connectRetryTimer, Timeout.InfiniteTimeSpan);
             _logger.LogInformation("Agent registered with server");
+            RaiseEvent(Registered, nameof(Registered));
         }
         else
         {
@@ -302,6 +319,18 @@ public sealed class AgentWebSocketClient : IDisposable
             {
                 _logger.LogError(ex, "Error deserializing or processing received WebSocket message");
             }
+        }
+    }
+
+    private void RaiseEvent(Action? handler, string eventName)
+    {
+        try
+        {
+            handler?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unhandled exception in {Event} event handler", eventName);
         }
     }
 

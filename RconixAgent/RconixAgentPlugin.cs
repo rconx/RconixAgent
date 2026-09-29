@@ -53,12 +53,12 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         // Hook Player Connect & Disconnect Events
         new PlayerEventHandler(this, _statsCollector, _wsClient).Register();
 
-        // Start WebSocket Client Connection
-        _wsClient.Start(messageDispatcher);
-
-        // Start Periodic Reporting if configured
+        // Start Periodic Reporting if configured; subscribes to connection events, so it must precede the client start
         _periodicReportService = new PeriodicReportService(this, Config, _statsCollector, _wsClient, Logger);
         _periodicReportService.Start();
+
+        // Start WebSocket Client Connection
+        _wsClient.Start(messageDispatcher);
 
         Logger.LogInformation("RconixAgent successfully loaded. Target Server URL: {Url}", Config.ServerUrl);
     }
