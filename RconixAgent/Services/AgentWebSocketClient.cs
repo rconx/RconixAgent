@@ -69,9 +69,15 @@ public sealed class AgentWebSocketClient : IDisposable
     /// </summary>
     private short NextMessageId()
     {
-        // Cycle through 1..short.MaxValue; negative IDs are reserved for server-initiated messages
-        uint next = (uint)Interlocked.Increment(ref _messageIdCounter);
-        return (short)((next - 1) % short.MaxValue + 1);
+        int current, next;
+        do
+        {
+            current = _messageIdCounter;
+            next = current >= short.MaxValue ? 1 : current + 1;
+        }
+        while (Interlocked.CompareExchange(ref _messageIdCounter, next, current) != current);
+
+        return (short)next;
     }
 
     /// <summary>
