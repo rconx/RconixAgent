@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-
 namespace RconixAgent.Protocol.Models;
 
 public sealed class PlayerInfo
@@ -8,13 +7,13 @@ public sealed class PlayerInfo
     public int Slot { get; set; }
 
     [JsonPropertyName("nickname")]
-    public string Nickname { get; set; } = string.Empty;
+    public string? Nickname { get; set; }
 
     [JsonPropertyName("steam_id")]
-    public string SteamId { get; set; } = string.Empty;
+    public string? SteamId { get; set; }
 
     [JsonPropertyName("ping")]
-    public int Ping { get; set; }
+    public UInt32 Ping { get; set; }
 
     [JsonPropertyName("connected_at")]
     public long ConnectedAt { get; set; }
@@ -29,8 +28,8 @@ public sealed class PlayerInfo
     public int Deaths { get; set; }
 
     [JsonPropertyName("team")]
-    public string Team { get; set; } = "NONE";
+    public required PlayerTeam Team { get; set; }
 
     [JsonPropertyName("ip_address")]
-    public string IpAddress { get; set; } = string.Empty;
+    public string? IpAddress { get; set; }
 }

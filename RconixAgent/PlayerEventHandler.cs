@@ -42,9 +42,11 @@ public sealed class PlayerEventHandler
         var eventPayload = new PlayerConnectedEventPayload
         {
             Slot = slot,
-            Nickname = player.PlayerName ?? "Unknown",
+            Nickname = player.PlayerName,
             SteamId = PlayerUtils.ResolveSteamId(player),
-            IpAddress = player.IpAddress ?? string.Empty,
+            IpAddress = player.IpAddress,
+            Ping = player.Ping,
+            Team = PlayerUtils.ResolvePlayerTeam(player),
             Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         };
         _ = _wsClient.SendAsync(MessageType.PlayerConnect, eventPayload);

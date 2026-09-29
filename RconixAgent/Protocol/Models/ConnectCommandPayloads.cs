@@ -6,25 +6,25 @@ namespace RconixAgent.Protocol.Models;
 public sealed class ConnectPayload
 {
     [JsonPropertyName("auth_token")]
-    public string AuthToken { get; set; } = string.Empty;
+    public required string AuthToken { get; set; }
 
     [JsonPropertyName("agent_version")]
-    public string AgentVersion { get; set; } = string.Empty;
+    public required string AgentVersion { get; set; }
 
     [JsonPropertyName("cs_version")]
-    public string CounterStrikeVersion { get; set; } = string.Empty;
+    public string? CounterStrikeVersion { get; set; }
 
     [JsonPropertyName("cssharp_version")]
-    public string CounterStrikeSharpVersion { get; set; } = string.Empty;
+    public string? CounterStrikeSharpVersion { get; set; }
 
     [JsonPropertyName("metamod_version")]
-    public string MetamodVersion { get; set; } = string.Empty;
+    public string? MetamodVersion { get; set; }
 
     [JsonPropertyName("max_players_limit")]
     public int MaxPlayersLimit { get; set; }
 
     [JsonPropertyName("map")]
-    public string Map { get; set; } = string.Empty;
+    public string? Map { get; set; }
 
     [JsonPropertyName("server_ip")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

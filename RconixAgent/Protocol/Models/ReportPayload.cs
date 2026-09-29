@@ -15,11 +15,11 @@ public sealed class ReportPayload
     public int MaxPlayersLimit { get; set; }
 
     [JsonPropertyName("map")]
-    public string Map { get; set; } = string.Empty;
+    public string? Map { get; set; }
 
     [JsonPropertyName("players")]
-    public List<PlayerInfo> Players { get; set; } = new();
+    public required List<PlayerInfo> Players { get; set; }
 
     [JsonPropertyName("plugins")]
-    public List<PluginInfo> Plugins { get; set; } = new();
+    public required List<PluginInfo> Plugins { get; set; }
 }

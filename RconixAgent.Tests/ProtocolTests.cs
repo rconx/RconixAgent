@@ -94,7 +94,7 @@ public class ProtocolTests
                     Ping = 25,
                     Kills = 10,
                     Deaths = 3,
-                    Team = "CT"
+                    Team = PlayerTeam.CT
                 }
             },
             Plugins = new()
@@ -120,7 +120,7 @@ public class ProtocolTests
         Assert.Equal("de_mirage", restoredPayload.Map);
         Assert.Single(restoredPayload.Players);
         Assert.Equal("PlayerOne", restoredPayload.Players[0].Nickname);
-        Assert.Equal("CT", restoredPayload.Players[0].Team);
+        Assert.Equal(PlayerTeam.CT, restoredPayload.Players[0].Team);
         Assert.Single(restoredPayload.Plugins);
         Assert.Equal("RconixAgent", restoredPayload.Plugins[0].Name);
     }

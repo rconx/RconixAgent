@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -12,7 +11,6 @@ using CounterStrikeSharp.API.Modules.Cvars;
 using CounterStrikeSharp.API.Modules.Entities;
 using CounterStrikeSharp.API.Modules.Utils;
 using Microsoft.Extensions.Logging;
-using System.Text.RegularExpressions;
 using RconixAgent.Config;
 using RconixAgent.Protocol.Models;
 using RconixAgent.Utils;
@@ -91,15 +89,15 @@ public sealed class StatsCollector
         };
     }
 
-    public string GetCurrentMap()
+    public string? GetCurrentMap()
     {
         try
         {
-            return Server.MapName ?? "unknown";
+            return Server.MapName;
         }
         catch
         {
-            return "unknown";
+            return null;
         }
     }
 
@@ -116,104 +114,49 @@ public sealed class StatsCollector
     }
 
     /// <summary>
-    /// Retrieves the Counter-Strike 2 version by parsing steam.inf, with ConVar fallback.
+    /// Retrieves the Counter-Strike 2 version from game/csgo/steam.inf.
     /// </summary>
-    public string GetCounterStrikeVersion()
+    public string? GetCounterStrikeVersion()
     {
-        // 1. Try finding and parsing steam.inf
         try
         {
-            var candidates = new List<string>();
-
-            if (!string.IsNullOrWhiteSpace(_gameDirectory))
+            string? serverVersion = null;
+            foreach (var line in File.ReadAllLines(Path.Combine(_gameDirectory, "csgo", "steam.inf")))
             {
-                candidates.Add(Path.Combine(_gameDirectory, "steam.inf"));
-                candidates.Add(Path.Combine(_gameDirectory, "csgo", "steam.inf"));
-                candidates.Add(Path.Combine(_gameDirectory, "game", "csgo", "steam.inf"));
-            }
-
-            candidates.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "steam.inf"));
-            candidates.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "csgo", "steam.inf"));
-            candidates.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "csgo", "steam.inf"));
-
-            if (!string.IsNullOrWhiteSpace(_plugin?.ModuleDirectory))
-            {
-                var dir = new DirectoryInfo(_plugin.ModuleDirectory);
-                while (dir != null)
+                var parts = line.Split('=', 2);
+                if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[1]))
                 {
-                    candidates.Add(Path.Combine(dir.FullName, "steam.inf"));
-                    candidates.Add(Path.Combine(dir.FullName, "csgo", "steam.inf"));
-                    candidates.Add(Path.Combine(dir.FullName, "game", "csgo", "steam.inf"));
-                    dir = dir.Parent;
+                    continue;
+                }
+
+                var key = parts[0].Trim();
+                if (key.Equals("PatchVersion", StringComparison.OrdinalIgnoreCase))
+                {
+                    return parts[1].Trim();
+                } else if (key.Equals("ServerVersion", StringComparison.OrdinalIgnoreCase))
+                {
+                    serverVersion = parts[1].Trim();
                 }
             }
-
-            foreach (var path in candidates)
+            
+            if (serverVersion != null)
             {
-                if (File.Exists(path))
-                {
-                    var lines = File.ReadAllLines(path);
-                    string? patchVer = null;
-                    string? serverVer = null;
-                    string? clientVer = null;
-
-                    foreach (var rawLine in lines)
-                    {
-                        var line = rawLine.Trim();
-                        if (line.StartsWith("PatchVersion=", StringComparison.OrdinalIgnoreCase))
-                        {
-                            patchVer = line.Substring("PatchVersion=".Length).Trim();
-                        }
-                        else if (line.StartsWith("ServerVersion=", StringComparison.OrdinalIgnoreCase))
-                        {
-                            serverVer = line.Substring("ServerVersion=".Length).Trim();
-                        }
-                        else if (line.StartsWith("ClientVersion=", StringComparison.OrdinalIgnoreCase))
-                        {
-                            clientVer = line.Substring("ClientVersion=".Length).Trim();
-                        }
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(patchVer)) return patchVer;
-                    if (!string.IsNullOrWhiteSpace(serverVer)) return serverVer;
-                    if (!string.IsNullOrWhiteSpace(clientVer)) return clientVer;
-                }
+                return serverVersion;
             }
         }
         catch (Exception ex)
         {
-            _plugin?.Logger?.LogWarning("steam.inf check error: {Message}", ex.Message);
+            _plugin?.Logger?.LogWarning("steam.inf read error: {Message}", ex.Message);
         }
 
-        // 2. ConVar fallbacks
-        try
-        {
-            var patchVersion = ConVar.Find("patchversion")?.StringValue;
-            if (!string.IsNullOrWhiteSpace(patchVersion))
-            {
-                return patchVersion;
-            }
-
-            var buildId = ConVar.Find("buildid")?.StringValue;
-            if (!string.IsNullOrWhiteSpace(buildId))
-            {
-                return buildId;
-            }
-        }
-        catch
-        {
-            // Fallback
-        }
-
-        return "unknown";
+        return null;
     }
 
     /// <summary>
     /// Retrieves the Metamod:Source version via convar or by inspecting binary files.
     /// </summary>
-    public string GetMetamodVersion()
+    public string? GetMetamodVersion()
     {
-        // 1. Try querying metamod_version ConVar
         try
         {
             var mmCv = ConVar.Find("metamod_version")?.StringValue;
@@ -224,119 +167,36 @@ public sealed class StatsCollector
         }
         catch
         {
-            // Ignore
         }
 
-        // 2. Try inspecting Metamod binary file in addons/metamod/bin
-        try
-        {
-            var pluginsDir = GetPluginsDirectory();
-            var addonsDir = Directory.GetParent(Path.GetDirectoryName(pluginsDir) ?? "")?.FullName;
-            if (string.IsNullOrWhiteSpace(addonsDir) && !string.IsNullOrWhiteSpace(_gameDirectory))
-            {
-                addonsDir = Path.Combine(_gameDirectory, "csgo", "addons");
-            }
-
-            if (!string.IsNullOrWhiteSpace(addonsDir) && Directory.Exists(addonsDir))
-            {
-                var candidates = new[]
-                {
-                    Path.Combine(addonsDir, "metamod", "bin", "linuxsteamrt64", "metamod.2.cs2.so"),
-                    Path.Combine(addonsDir, "metamod", "bin", "win64", "metamod.2.cs2.dll"),
-                    Path.Combine(addonsDir, "metamod", "bin", "metamod.2.cs2.so"),
-                    Path.Combine(addonsDir, "metamod", "bin", "metamod.2.cs2.dll")
-                };
-
-                foreach (var binPath in candidates)
-                {
-                    if (File.Exists(binPath))
-                    {
-                        try
-                        {
-                            var vi = FileVersionInfo.GetVersionInfo(binPath);
-                            if (!string.IsNullOrWhiteSpace(vi.ProductVersion))
-                            {
-                                return vi.ProductVersion.Trim();
-                            }
-                            if (!string.IsNullOrWhiteSpace(vi.FileVersion))
-                            {
-                                return vi.FileVersion.Trim();
-                            }
-                        }
-                        catch
-                        {
-                            // Ignore
-                        }
-
-                        // Scan for embedded version string in binary (e.g. 2.0.0-dev+1313)
-                        try
-                        {
-                            using var fs = File.OpenRead(binPath);
-                            var buffer = new byte[Math.Min(fs.Length, 1024 * 1024)];
-                            int read = fs.Read(buffer, 0, buffer.Length);
-                            string text = System.Text.Encoding.ASCII.GetString(buffer, 0, read);
-
-                            var match = Regex.Match(text, @"2\.\d+\.\d+(?:-(?:dev|git)\+\d+)?");
-                            if (match.Success)
-                            {
-                                return match.Value;
-                            }
-                        }
-                        catch
-                        {
-                            // Ignore
-                        }
-                    }
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            _plugin?.Logger?.LogWarning("Metamod version check error: {Message}", ex.Message);
-        }
-
-        return "unknown";
+        return null;
     }
 
-    public string GetCounterStrikeSharpVersion()
-    {
-        try
-        {
-            var assembly = typeof(BasePlugin).Assembly;
-            var infoVersion = FileVersionInfo.GetVersionInfo(assembly.Location).ProductVersion;
-            if (!string.IsNullOrWhiteSpace(infoVersion))
-            {
-                return infoVersion;
-            }
-            return assembly.GetName().Version?.ToString() ?? "unknown";
-        }
-        catch
-        {
-            return typeof(BasePlugin).Assembly.GetName().Version?.ToString() ?? "unknown";
-        }
-    }
+    public string GetCounterStrikeSharpVersion() => Api.GetVersionString();
 
     /// <summary>
     /// Resolves the server's IP address from game convars. Returns null if it cannot be determined.
     /// </summary>
     public string? GetServerIp()
     {
-        foreach (var name in new[] { "net_public_adr", "ip" })
+        try
         {
-            try
+            var netPublicAdr = ConVar.Find("net_public_adr")?.StringValue;
+            if (!string.IsNullOrWhiteSpace(netPublicAdr) && netPublicAdr != "0.0.0.0")
             {
-                var value = ConVar.Find(name)?.StringValue;
-                if (!string.IsNullOrWhiteSpace(value) && value != "0.0.0.0")
-                {
-                    return value;
-                }
+                return netPublicAdr;
             }
-            catch
+
+            var ip = ConVar.Find("ip")?.StringValue;
+            if (!string.IsNullOrWhiteSpace(ip) && ip != "0.0.0.0")
             {
-                // Ignore
+                return ip;
             }
         }
-
+        catch
+        {
+            // Ignore
+        }
         return null;
     }
 
@@ -374,23 +234,11 @@ public sealed class StatsCollector
             foreach (var controller in Utilities.GetPlayers())
             {
                 if (controller == null || !controller.IsValid) continue;
-
-                var steamId = PlayerUtils.ResolveSteamId(controller);
-
                 _playerConnectTimes.TryGetValue(controller.Slot, out long connectedAt);
-
-                string teamName = controller.Team switch
-                {
-                    CsTeam.CounterTerrorist => "CT",
-                    CsTeam.Terrorist => "T",
-                    CsTeam.Spectator => "SPECTATOR",
-                    _ => "NONE"
-                };
 
                 int kills = 0;
                 int assists = 0;
                 int deaths = 0;
-
                 try
                 {
                     if (controller.ActionTrackingServices != null)
@@ -409,15 +257,15 @@ public sealed class StatsCollector
                 players.Add(new PlayerInfo
                 {
                     Slot = controller.Slot,
-                    Nickname = controller.PlayerName ?? "Unknown",
-                    SteamId = steamId,
-                    Ping = (int)controller.Ping,
+                    Nickname = controller.PlayerName,
+                    SteamId = PlayerUtils.ResolveSteamId(controller),
+                    Ping = controller.Ping,
                     ConnectedAt = connectedAt,
                     Kills = kills,
                     Assists = assists,
                     Deaths = deaths,
-                    Team = teamName,
-                    IpAddress = controller.IpAddress ?? string.Empty
+                    Team = PlayerUtils.ResolvePlayerTeam(controller),
+                    IpAddress = controller.IpAddress
                 });
             }
         }
@@ -430,113 +278,34 @@ public sealed class StatsCollector
     }
 
     /// <summary>
-    /// Gets installed CounterStrikeSharp plugins and their versions.
-    /// Uses both CSS PluginManager reflection and directory scan.
+    /// Gets loaded CounterStrikeSharp plugins and their versions.
     /// </summary>
     public List<PluginInfo> GetInstalledPlugins()
     {
-        var pluginsMap = new Dictionary<string, PluginInfo>(StringComparer.OrdinalIgnoreCase);
-
-        // 1. Try resolving via PluginManager from PluginContext DI
         try
         {
-            var selfControlProp = _plugin?.GetType().GetProperty("SelfControl", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-            var selfControl = selfControlProp?.GetValue(_plugin);
-            if (selfControl != null)
-            {
-                var field = selfControl.GetType().GetField("_applicationServiceProvider", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                if (field?.GetValue(selfControl) is IServiceProvider sp)
+            // CounterStrikeSharp doesn't expose its plugin manager publicly, so read it from the Application singleton
+            var pluginManager = typeof(Application)
+                .GetField("_pluginManager", BindingFlags.NonPublic | BindingFlags.Instance)?
+                .GetValue(Application.Instance) as IPluginManager
+                ?? throw new InvalidOperationException("Plugin manager not found");
+
+            return pluginManager.GetLoadedPlugins()
+                .Where(context => context.Plugin != null)
+                .Select(context => new PluginInfo
                 {
-                    if (sp.GetService(typeof(IPluginManager)) is IPluginManager pm)
-                    {
-                        foreach (var context in pm.GetLoadedPlugins())
-                        {
-                            if (context.Plugin != null)
-                            {
-                                pluginsMap[context.Plugin.ModuleName] = new PluginInfo
-                                {
-                                    Name = context.Plugin.ModuleName,
-                                    Version = context.Plugin.ModuleVersion ?? "unknown",
-                                    Author = context.Plugin.ModuleAuthor ?? string.Empty,
-                                    Description = context.Plugin.ModuleDescription ?? string.Empty,
-                                    Path = context.FilePath ?? string.Empty
-                                };
-                            }
-                        }
-                    }
-                }
-            }
+                    Name = context.Plugin.ModuleName,
+                    Version = context.Plugin.ModuleVersion,
+                    Author = context.Plugin.ModuleAuthor,
+                    Description = context.Plugin.ModuleDescription,
+                    Path = context.FilePath
+                })
+                .ToList();
         }
         catch (Exception ex)
         {
-            _plugin.Logger.LogDebug("PluginManager reflection query: {Message}", ex.Message);
+            _plugin?.Logger?.LogWarning("Failed to query loaded plugins: {Message}", ex.Message);
+            return [];
         }
-
-        // 2. Scan plugins directory for any installed/unloaded plugins
-        try
-        {
-            var pluginsDir = GetPluginsDirectory();
-            if (Directory.Exists(pluginsDir))
-            {
-                var dllFiles = Directory.GetFiles(pluginsDir, "*.dll", SearchOption.AllDirectories);
-                foreach (var dllPath in dllFiles)
-                {
-                    var fileName = Path.GetFileNameWithoutExtension(dllPath);
-                    if (pluginsMap.ContainsKey(fileName)) continue;
-
-                    string version = "unknown";
-                    try
-                    {
-                        var vi = FileVersionInfo.GetVersionInfo(dllPath);
-                        if (!string.IsNullOrWhiteSpace(vi.FileVersion))
-                        {
-                            version = vi.FileVersion;
-                        }
-                        else if (!string.IsNullOrWhiteSpace(vi.ProductVersion))
-                        {
-                            version = vi.ProductVersion;
-                        }
-                    }
-                    catch
-                    {
-                        // Ignore inspection failures
-                    }
-
-                    pluginsMap[fileName] = new PluginInfo
-                    {
-                        Name = fileName,
-                        Version = version,
-                        Path = dllPath
-                    };
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            _plugin?.Logger?.LogWarning("Directory scan plugins query error: {Message}", ex.Message);
-        }
-
-        return pluginsMap.Values.OrderBy(p => p.Name).ToList();
-    }
-
-    /// <summary>
-    /// Returns the plugins root directory (e.g. game/csgo/addons/counterstrikesharp/plugins).
-    /// </summary>
-    private string GetPluginsDirectory()
-    {
-        if (!string.IsNullOrWhiteSpace(_plugin?.ModuleDirectory))
-        {
-            var parent = Directory.GetParent(_plugin.ModuleDirectory);
-            if (parent != null && Directory.Exists(parent.FullName))
-            {
-                return parent.FullName;
-            }
-        }
-
-        string gameDir = !string.IsNullOrWhiteSpace(_gameDirectory)
-            ? _gameDirectory
-            : AppDomain.CurrentDomain.BaseDirectory;
-
-        return Path.Combine(gameDir, "csgo", "addons", "counterstrikesharp", "plugins");
     }
 }

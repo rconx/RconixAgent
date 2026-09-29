@@ -9,13 +9,19 @@ public sealed class PlayerConnectedEventPayload
     public int Slot { get; set; }
 
     [JsonPropertyName("nickname")]
-    public string Nickname { get; set; } = string.Empty;
+    public string? Nickname { get; set; }
 
     [JsonPropertyName("steam_id")]
-    public string SteamId { get; set; } = string.Empty;
+    public string? SteamId { get; set; }
 
     [JsonPropertyName("ip_address")]
-    public string IpAddress { get; set; } = string.Empty;
+    public string? IpAddress { get; set; }
+
+    [JsonPropertyName("ping")]
+    public UInt32 Ping { get; set; }
+
+    [JsonPropertyName("team")]
+    public PlayerTeam Team { get; set; }
 
     [JsonPropertyName("reason")]
     public string? Reason { get; set; }
@@ -30,7 +36,7 @@ public sealed class PlayerDisconnectedEventPayload
     public int Slot { get; set; }
 
     [JsonPropertyName("steam_id")]
-    public string SteamId { get; set; } = string.Empty;
+    public string? SteamId { get; set; }
 
     [JsonPropertyName("reason")]
     public string? Reason { get; set; }

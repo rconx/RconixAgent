@@ -36,7 +36,7 @@ public sealed class ListFilesResponse
     public bool Success { get; set; }
 
     [JsonPropertyName("files")]
-    public List<FileItem> Files { get; set; } = new();
+    public List<FileItem>? Files { get; set; }
 
     [JsonPropertyName("error")]
     public string? Error { get; set; }

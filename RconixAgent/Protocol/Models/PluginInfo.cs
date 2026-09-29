@@ -5,17 +5,17 @@ namespace RconixAgent.Protocol.Models;
 public sealed class PluginInfo
 {
     [JsonPropertyName("name")]
-    public string Name { get; set; } = string.Empty;
+    public required string Name { get; set; }
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = string.Empty;
+    public required string Version { get; set; }
 
     [JsonPropertyName("author")]
-    public string Author { get; set; } = string.Empty;
+    public required string Author { get; set; }
 
     [JsonPropertyName("description")]
-    public string Description { get; set; } = string.Empty;
+    public required string Description { get; set; }
 
     [JsonPropertyName("path")]
-    public string Path { get; set; } = string.Empty;
+    public required string Path { get; set; }
 }

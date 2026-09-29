@@ -12,5 +12,5 @@ public sealed class ReadFileRequest
 public sealed class ReadFileErrorResponse
 {
     [JsonPropertyName("message")]
-    public string Message { get; set; } = string.Empty;
+    public required string Message { get; set; }
 }
