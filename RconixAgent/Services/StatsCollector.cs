@@ -66,6 +66,7 @@ public sealed class StatsCollector
             MetamodVersion = GetMetamodVersion(),
             MaxPlayersLimit = GetMaxPlayers(),
             Map = GetCurrentMap(),
+            Hostname = GetHostname(),
             ServerIp = GetServerIp(),
             Port = GetServerPort(),
             SendConsoleLogs = _config.SendConsoleLogs,
@@ -178,6 +179,27 @@ public sealed class StatsCollector
     }
 
     public string GetCounterStrikeSharpVersion() => Api.GetVersionString();
+
+    /// <summary>
+    /// Retrieves the server name from the hostname convar. Returns null if it cannot be determined.
+    /// </summary>
+    public string? GetHostname()
+    {
+        try
+        {
+            var hostname = ConVar.Find("hostname")?.StringValue;
+            if (!string.IsNullOrWhiteSpace(hostname))
+            {
+                return hostname.Trim();
+            }
+        }
+        catch
+        {
+            // Ignore
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Resolves the server's IP address from game convars. Returns null if it cannot be determined.

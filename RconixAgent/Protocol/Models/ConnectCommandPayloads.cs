@@ -26,6 +26,10 @@ public sealed class ConnectPayload
     [JsonPropertyName("map")]
     public string? Map { get; set; }
 
+    [JsonPropertyName("hostname")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Hostname { get; set; }
+
     [JsonPropertyName("server_ip")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ServerIp { get; set; }
