@@ -21,8 +21,8 @@ public sealed class ReportPayload
     public TickTimeInfo? TickTime { get; set; }
 
     [JsonPropertyName("players")]
-    public required List<PlayerInfo> Players { get; set; }
+    public required IReadOnlyList<PlayerInfo> Players { get; set; }
 
     [JsonPropertyName("plugins")]
-    public required List<PluginInfo> Plugins { get; set; }
+    public required IReadOnlyList<PluginInfo> Plugins { get; set; }
 }

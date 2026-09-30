@@ -13,7 +13,7 @@ public sealed class PlayerInfo
     public string? SteamId { get; set; }
 
     [JsonPropertyName("ping")]
-    public UInt32 Ping { get; set; }
+    public uint Ping { get; set; }
 
     [JsonPropertyName("connected_at")]
     public long ConnectedAt { get; set; }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
 using RconixAgent.Protocol.Models;
@@ -23,10 +24,10 @@ public static class PlayerUtils
 
         if (player.AuthorizedSteamID != null)
         {
-            return player.AuthorizedSteamID.SteamId64.ToString();
+            return player.AuthorizedSteamID.SteamId64.ToString(CultureInfo.InvariantCulture);
         }
 
-        return player.SteamID != 0 ? player.SteamID.ToString() : null;
+        return player.SteamID != 0 ? player.SteamID.ToString(CultureInfo.InvariantCulture) : null;
     }
 
     public static PlayerTeam ResolvePlayerTeam(CCSPlayerController player)

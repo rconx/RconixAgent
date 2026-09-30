@@ -48,10 +48,10 @@ public sealed class ConnectPayload
     public MemoryInfo MemoryUsage { get; set; } = new();
 
     [JsonPropertyName("players")]
-    public List<PlayerInfo> Players { get; set; } = new();
+    public IReadOnlyList<PlayerInfo> Players { get; set; } = [];
 
     [JsonPropertyName("plugins")]
-    public List<PluginInfo> Plugins { get; set; } = new();
+    public IReadOnlyList<PluginInfo> Plugins { get; set; } = [];
 }
 
 public sealed class ConnectResponse

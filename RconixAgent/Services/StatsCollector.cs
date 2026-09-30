@@ -95,7 +95,7 @@ public sealed class StatsCollector
         };
     }
 
-    public string? GetCurrentMap()
+    public static string? GetCurrentMap()
     {
         try
         {
@@ -107,7 +107,7 @@ public sealed class StatsCollector
         }
     }
 
-    public int GetMaxPlayers()
+    public static int GetMaxPlayers()
     {
         try
         {
@@ -127,24 +127,25 @@ public sealed class StatsCollector
         try
         {
             string? serverVersion = null;
-            foreach (var line in File.ReadAllLines(Path.Combine(_gameDirectory, "csgo", "steam.inf")))
+            foreach (string line in File.ReadAllLines(Path.Combine(_gameDirectory, "csgo", "steam.inf")))
             {
-                var parts = line.Split('=', 2);
+                string[] parts = line.Split('=', 2);
                 if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[1]))
                 {
                     continue;
                 }
 
-                var key = parts[0].Trim();
+                string key = parts[0].Trim();
                 if (key.Equals("PatchVersion", StringComparison.OrdinalIgnoreCase))
                 {
                     return parts[1].Trim();
-                } else if (key.Equals("ServerVersion", StringComparison.OrdinalIgnoreCase))
+                }
+                else if (key.Equals("ServerVersion", StringComparison.OrdinalIgnoreCase))
                 {
                     serverVersion = parts[1].Trim();
                 }
             }
-            
+
             if (serverVersion != null)
             {
                 return serverVersion;
@@ -152,7 +153,7 @@ public sealed class StatsCollector
         }
         catch (Exception ex)
         {
-            _plugin?.Logger?.LogWarning("steam.inf read error: {Message}", ex.Message);
+            _plugin?.Logger?.LogWarning(ex, "Failed to read steam.inf");
         }
 
         return null;
@@ -165,29 +166,30 @@ public sealed class StatsCollector
     {
         try
         {
-            var mmCv = ConVar.Find("metamod_version")?.StringValue;
+            string? mmCv = ConVar.Find("metamod_version")?.StringValue;
             if (!string.IsNullOrWhiteSpace(mmCv))
             {
                 return mmCv.Trim();
             }
         }
-        catch
+        catch (Exception ex)
         {
+            _plugin?.Logger?.LogWarning(ex, "Failed to read metamod_version convar");
         }
 
         return null;
     }
 
-    public string GetCounterStrikeSharpVersion() => Api.GetVersionString();
+    public static string GetCounterStrikeSharpVersion() => Api.GetVersionString();
 
     /// <summary>
     /// Retrieves the server name from the hostname convar. Returns null if it cannot be determined.
     /// </summary>
-    public string? GetHostname()
+    public static string? GetHostname()
     {
         try
         {
-            var hostname = ConVar.Find("hostname")?.StringValue;
+            string? hostname = ConVar.Find("hostname")?.StringValue;
             if (!string.IsNullOrWhiteSpace(hostname))
             {
                 return hostname.Trim();
@@ -204,18 +206,18 @@ public sealed class StatsCollector
     /// <summary>
     /// Resolves the server's IP address from game convars. Returns null if it cannot be determined.
     /// </summary>
-    public string? GetServerIp()
+    public static string? GetServerIp()
     {
         try
         {
-            var netPublicAdr = ConVar.Find("net_public_adr")?.StringValue;
-            if (!string.IsNullOrWhiteSpace(netPublicAdr) && netPublicAdr != "0.0.0.0")
+            string? netPublicAdr = ConVar.Find("net_public_adr")?.StringValue;
+            if (!string.IsNullOrWhiteSpace(netPublicAdr) && !string.Equals(netPublicAdr, "0.0.0.0", StringComparison.Ordinal))
             {
                 return netPublicAdr;
             }
 
-            var ip = ConVar.Find("ip")?.StringValue;
-            if (!string.IsNullOrWhiteSpace(ip) && ip != "0.0.0.0")
+            string? ip = ConVar.Find("ip")?.StringValue;
+            if (!string.IsNullOrWhiteSpace(ip) && !string.Equals(ip, "0.0.0.0", StringComparison.Ordinal))
             {
                 return ip;
             }
@@ -230,15 +232,18 @@ public sealed class StatsCollector
     /// <summary>
     /// Resolves the server's game port from the hostport convar. Returns null if it cannot be determined.
     /// </summary>
-    public int? GetServerPort()
+    public static int? GetServerPort()
     {
         try
         {
-            var hostPort = ConVar.Find("hostport");
+            ConVar? hostPort = ConVar.Find("hostport");
             if (hostPort != null)
             {
                 int port = hostPort.GetPrimitiveValue<int>();
-                if (port > 0) return port;
+                if (port > 0)
+                {
+                    return port;
+                }
             }
         }
         catch
@@ -252,15 +257,19 @@ public sealed class StatsCollector
     /// <summary>
     /// Gets active player list including ping, connection time, nickname, steam ID, kills, assists, deaths, team CT/T.
     /// </summary>
-    public List<PlayerInfo> GetPlayersList()
+    public IReadOnlyList<PlayerInfo> GetPlayersList()
     {
-        var players = new List<PlayerInfo>();
+        List<PlayerInfo> players = new List<PlayerInfo>();
 
         try
         {
-            foreach (var controller in Utilities.GetPlayers())
+            foreach (CCSPlayerController controller in Utilities.GetPlayers())
             {
-                if (controller == null || !controller.IsValid) continue;
+                if (controller == null || !controller.IsValid)
+                {
+                    continue;
+                }
+
                 _playerConnectTimes.TryGetValue(controller.Slot, out long connectedAt);
 
                 int kills = 0;
@@ -270,7 +279,7 @@ public sealed class StatsCollector
                 {
                     if (controller.ActionTrackingServices != null)
                     {
-                        var matchStats = controller.ActionTrackingServices.MatchStats;
+                        CSMatchStats_t matchStats = controller.ActionTrackingServices.MatchStats;
                         kills = matchStats.Kills;
                         assists = matchStats.Assists;
                         deaths = matchStats.Deaths;
@@ -307,15 +316,18 @@ public sealed class StatsCollector
     /// <summary>
     /// Gets loaded CounterStrikeSharp plugins and their versions.
     /// </summary>
-    public List<PluginInfo> GetInstalledPlugins()
+    public IReadOnlyList<PluginInfo> GetInstalledPlugins()
     {
         try
         {
-            // CounterStrikeSharp doesn't expose its plugin manager publicly, so read it from the Application singleton
-            var pluginManager = typeof(Application)
+            // CounterStrikeSharp doesn't expose its plugin manager publicly, so read it from the Application singleton.
+            // The field is only read, never modified, so bypassing its accessibility is safe.
+#pragma warning disable S3011
+            IPluginManager pluginManager = typeof(Application)
                 .GetField("_pluginManager", BindingFlags.NonPublic | BindingFlags.Instance)?
                 .GetValue(Application.Instance) as IPluginManager
                 ?? throw new InvalidOperationException("Plugin manager not found");
+#pragma warning restore S3011
 
             return pluginManager.GetLoadedPlugins()
                 .Where(context => context.Plugin != null)
@@ -331,7 +343,7 @@ public sealed class StatsCollector
         }
         catch (Exception ex)
         {
-            _plugin?.Logger?.LogWarning("Failed to query loaded plugins: {Message}", ex.Message);
+            _plugin?.Logger?.LogWarning(ex, "Failed to query loaded plugins");
             return [];
         }
     }

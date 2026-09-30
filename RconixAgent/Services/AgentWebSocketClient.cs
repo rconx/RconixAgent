@@ -25,6 +25,8 @@ public sealed class AgentWebSocketClient : IDisposable
     private readonly ILogger _logger;
 
     private readonly CancellationTokenSource _lifetimeCts = new();
+    // Cached so background operations can still observe cancellation after _lifetimeCts is disposed
+    private readonly CancellationToken _lifetimeToken;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private readonly Timer _connectTimer;
     private readonly Timer _connectRetryTimer;
@@ -44,12 +46,12 @@ public sealed class AgentWebSocketClient : IDisposable
     /// <summary>
     /// Raised on a background thread once the server has accepted the CONNECT message.
     /// </summary>
-    public event Action? Registered;
+    public event EventHandler? Registered;
 
     /// <summary>
     /// Raised on a background thread when a registered connection is lost.
     /// </summary>
-    public event Action? Disconnected;
+    public event EventHandler? Disconnected;
 
     public AgentWebSocketClient(
         AgentConfig config,
@@ -59,9 +61,10 @@ public sealed class AgentWebSocketClient : IDisposable
         _config = config;
         _connectPayload = connectPayload;
         _logger = logger;
+        _lifetimeToken = _lifetimeCts.Token;
 
-        _connectTimer = new Timer(_ => _ = ConnectAsync(), null, Timeout.Infinite, Timeout.Infinite);
-        _connectRetryTimer = new Timer(_ => _ = SendConnectMessageAsync(), null, Timeout.Infinite, Timeout.Infinite);
+        _connectTimer = new Timer(state => _ = ConnectAsync(), null, Timeout.Infinite, Timeout.Infinite);
+        _connectRetryTimer = new Timer(state => _ = SendConnectMessageAsync(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
     /// <summary>
@@ -70,7 +73,11 @@ public sealed class AgentWebSocketClient : IDisposable
     public void Start(MessageDispatcher dispatcher)
     {
         _dispatcher = dispatcher;
-        if (Interlocked.Exchange(ref _isStarted, 1) == 1) return;
+        if (Interlocked.Exchange(ref _isStarted, 1) == 1)
+        {
+            return;
+        }
+
         ScheduleTimer(_connectTimer, TimeSpan.Zero);
     }
 
@@ -96,17 +103,20 @@ public sealed class AgentWebSocketClient : IDisposable
     /// </summary>
     private async Task ConnectAsync()
     {
-        var token = _lifetimeCts.Token;
-        if (token.IsCancellationRequested) return;
+        CancellationToken token = _lifetimeToken;
+        if (token.IsCancellationRequested)
+        {
+            return;
+        }
 
-        var uri = new Uri(_config.ServerUrl);
-        var ws = new ClientWebSocket();
+        Uri uri = new Uri(_config.ServerUrl);
+        ClientWebSocket ws = new ClientWebSocket();
 
         try
         {
             _logger.LogInformation("Connecting to agent server: {Uri}", uri);
 
-            using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using CancellationTokenSource connectCts = CancellationTokenSource.CreateLinkedTokenSource(token);
             connectCts.CancelAfter(ConnectTimeout);
             await ws.ConnectAsync(uri, connectCts.Token).ConfigureAwait(false);
 
@@ -122,7 +132,7 @@ public sealed class AgentWebSocketClient : IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogWarning("WebSocket error or disconnection: {Message}", ex.Message);
+            _logger.LogWarning(ex, "WebSocket error or disconnection");
         }
         finally
         {
@@ -152,8 +162,11 @@ public sealed class AgentWebSocketClient : IDisposable
     /// </summary>
     private async Task SendConnectMessageAsync()
     {
-        var token = _lifetimeCts.Token;
-        if (_isRegistered || _webSocket == null || token.IsCancellationRequested) return;
+        CancellationToken token = _lifetimeToken;
+        if (_isRegistered || _webSocket == null || token.IsCancellationRequested)
+        {
+            return;
+        }
 
         try
         {
@@ -204,10 +217,17 @@ public sealed class AgentWebSocketClient : IDisposable
         else
         {
             _logger.LogError("Server rejected CONNECT: {Error}. The agent will not reconnect until the plugin is reloaded.", response.Error);
-            _lifetimeCts.Cancel();
+            try
+            {
+                _lifetimeCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Client has been disposed, which already cancelled the token
+            }
         }
     }
-    
+
     /// <summary>
     /// Sends an agent-initiated message with a JSON payload and a newly generated message ID.
     /// The message is dropped if the agent is not registered with the server yet.
@@ -232,7 +252,7 @@ public sealed class AgentWebSocketClient : IDisposable
             return;
         }
 
-        var ws = _webSocket;
+        ClientWebSocket? ws = _webSocket;
         if (ws == null || ws.State != WebSocketState.Open)
         {
             return;
@@ -263,10 +283,28 @@ public sealed class AgentWebSocketClient : IDisposable
         }
     }
 
+    /// <summary>
+    /// Fire-and-forget variant of <see cref="SendAsync{T}(MessageType, T, CancellationToken)"/>.
+    /// Send failures are logged, not thrown.
+    /// </summary>
+    public void Send<T>(MessageType type, T payload)
+    {
+        _ = SendAsync(type, payload, _lifetimeToken).AsTask();
+    }
+
+    /// <summary>
+    /// Fire-and-forget variant of <see cref="SendAsync(AgentMessage, CancellationToken)"/>.
+    /// Send failures are logged, not thrown.
+    /// </summary>
+    public void Send(AgentMessage message)
+    {
+        _ = SendAsync(message, _lifetimeToken).AsTask();
+    }
+
     private async Task ReceiveLoopAsync(ClientWebSocket ws, CancellationToken stoppingToken)
     {
         byte[] buffer = new byte[8192];
-        using var ms = new MemoryStream();
+        using MemoryStream ms = new MemoryStream();
 
         while (ws.State == WebSocketState.Open && !stoppingToken.IsCancellationRequested)
         {
@@ -284,8 +322,7 @@ public sealed class AgentWebSocketClient : IDisposable
                     return;
                 }
 
-                ms.Write(buffer, 0, result.Count);
-
+                await ms.WriteAsync(buffer.AsMemory(0, result.Count), stoppingToken).ConfigureAwait(false);
             } while (!result.EndOfMessage);
 
             if (ms.Length < AgentMessage.HeaderSize)
@@ -322,11 +359,11 @@ public sealed class AgentWebSocketClient : IDisposable
         }
     }
 
-    private void RaiseEvent(Action? handler, string eventName)
+    private void RaiseEvent(EventHandler? handler, string eventName)
     {
         try
         {
-            handler?.Invoke();
+            handler?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex)
         {
@@ -334,7 +371,7 @@ public sealed class AgentWebSocketClient : IDisposable
         }
     }
 
-    private void ScheduleTimer(Timer timer, TimeSpan dueTime)
+    private static void ScheduleTimer(Timer timer, TimeSpan dueTime)
     {
         try
         {
@@ -348,7 +385,10 @@ public sealed class AgentWebSocketClient : IDisposable
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _isDisposed, 1) == 1) return;
+        if (Interlocked.Exchange(ref _isDisposed, 1) == 1)
+        {
+            return;
+        }
 
         _lifetimeCts.Cancel();
 
@@ -367,7 +407,9 @@ public sealed class AgentWebSocketClient : IDisposable
             // Ignore
         }
 
-        // _lifetimeCts and _sendLock are intentionally not disposed: in-flight background operations
-        // may still observe them while unwinding after cancellation.
+        // Safe after Cancel(): background operations only observe the cached, already cancelled _lifetimeToken.
+        _lifetimeCts.Dispose();
+
+        // _sendLock is intentionally not disposed: in-flight sends may still release it while unwinding.
     }
 }

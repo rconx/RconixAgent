@@ -1,0 +1,9 @@
+<Project>
+
+  <!-- Built-in .NET (Roslyn) analyzers and code style enforcement, applied to all projects -->
+  <PropertyGroup>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+
+</Project>

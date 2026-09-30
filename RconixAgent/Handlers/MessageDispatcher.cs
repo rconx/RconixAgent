@@ -40,7 +40,7 @@ public sealed class MessageDispatcher
                 _fileCommandHandler.HandleListFiles(message);
                 break;
             case MessageType.ReadFile:
-                _ = _fileCommandHandler.HandleReadFile(message);
+                _fileCommandHandler.HandleReadFile(message);
                 break;
             default:
                 _logger.LogWarning("No handler registered for message type {Type} ({TypeCode})", message.Type, message.TypeCode);

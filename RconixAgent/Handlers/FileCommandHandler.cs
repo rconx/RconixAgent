@@ -31,10 +31,10 @@ public sealed class FileCommandHandler
 
     public void HandleListFiles(AgentMessage message)
     {
-        var req = message.GetPayloadAsJsonSafe<ListFilesRequest>();
+        ListFilesRequest? req = message.GetPayloadAsJsonSafe<ListFilesRequest>();
         if (req == null)
         {
-            _ = _wsClient.SendAsync(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
+            _wsClient.Send(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
             {
                 Success = false,
                 Error = "Failed to parse the request"
@@ -49,7 +49,7 @@ public sealed class FileCommandHandler
 
         if (targetPath == null)
         {
-            _ = _wsClient.SendAsync(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
+            _wsClient.Send(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
             {
                 Success = false,
                 Error = "Access denied: Path is outside allowed directory."
@@ -59,7 +59,7 @@ public sealed class FileCommandHandler
 
         if (!Directory.Exists(targetPath))
         {
-            _ = _wsClient.SendAsync(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
+            _wsClient.Send(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
             {
                 Success = false,
                 Error = "Directory not found."
@@ -69,44 +69,16 @@ public sealed class FileCommandHandler
 
         try
         {
-            var items = new List<FileItem>();
-            var searchOption = recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
-
-            var dirInfo = new DirectoryInfo(targetPath);
-            foreach (var dir in dirInfo.GetDirectories("*", searchOption))
-            {
-                items.Add(new FileItem
-                {
-                    Name = dir.Name,
-                    Path = Path.GetRelativePath(_allowedRoot, dir.FullName).Replace('\\', '/'),
-                    IsDirectory = true,
-                    Size = 0,
-                    LastModified = new DateTimeOffset(dir.LastWriteTimeUtc).ToUnixTimeMilliseconds()
-                });
-            }
-
-            foreach (var file in dirInfo.GetFiles("*", searchOption))
-            {
-                items.Add(new FileItem
-                {
-                    Name = file.Name,
-                    Path = Path.GetRelativePath(_allowedRoot, file.FullName).Replace('\\', '/'),
-                    IsDirectory = false,
-                    Size = file.Length,
-                    LastModified = new DateTimeOffset(file.LastWriteTimeUtc).ToUnixTimeMilliseconds()
-                });
-            }
-
-            _ = _wsClient.SendAsync(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
+            _wsClient.Send(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
             {
                 Success = true,
-                Files = items
+                Files = ListDirectory(targetPath, recursive)
             }));
         }
         catch (Exception ex)
         {
             _plugin.Logger.LogError(ex, "Failed to list files in: {Path}", targetPath);
-            _ = _wsClient.SendAsync(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
+            _wsClient.Send(AgentMessage.CreateJson(message.MessageId, MessageType.ListFiles, new ListFilesResponse
             {
                 Success = false,
                 Error = ex.Message
@@ -114,12 +86,48 @@ public sealed class FileCommandHandler
         }
     }
 
-    public async Task HandleReadFile(AgentMessage message)
+    /// <summary>
+    /// Lists the directories and files under the given path, with paths relative to the allowed root.
+    /// </summary>
+    private List<FileItem> ListDirectory(string targetPath, bool recursive)
+    {
+        List<FileItem> items = new List<FileItem>();
+        SearchOption searchOption = recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
+
+        DirectoryInfo dirInfo = new DirectoryInfo(targetPath);
+        foreach (DirectoryInfo dir in dirInfo.GetDirectories("*", searchOption))
+        {
+            items.Add(new FileItem
+            {
+                Name = dir.Name,
+                Path = Path.GetRelativePath(_allowedRoot, dir.FullName).Replace('\\', '/'),
+                IsDirectory = true,
+                Size = 0,
+                LastModified = new DateTimeOffset(dir.LastWriteTimeUtc).ToUnixTimeMilliseconds()
+            });
+        }
+
+        foreach (FileInfo file in dirInfo.GetFiles("*", searchOption))
+        {
+            items.Add(new FileItem
+            {
+                Name = file.Name,
+                Path = Path.GetRelativePath(_allowedRoot, file.FullName).Replace('\\', '/'),
+                IsDirectory = false,
+                Size = file.Length,
+                LastModified = new DateTimeOffset(file.LastWriteTimeUtc).ToUnixTimeMilliseconds()
+            });
+        }
+
+        return items;
+    }
+
+    public void HandleReadFile(AgentMessage message)
     {
         string? requestedPath = message.GetPayloadAsJsonSafe<ReadFileRequest>()?.Path;
         if (requestedPath == null)
         {
-            _ = _wsClient.SendAsync(AgentMessage.CreateJson(message.MessageId, MessageType.ReadFileError, new ReadFileErrorResponse
+            _wsClient.Send(AgentMessage.CreateJson(message.MessageId, MessageType.ReadFileError, new ReadFileErrorResponse
             {
                 Message = "Failed to parse the request."
             }));
@@ -130,7 +138,7 @@ public sealed class FileCommandHandler
 
         if (targetPath == null)
         {
-            _ = _wsClient.SendAsync(AgentMessage.CreateJson(message.MessageId, MessageType.ReadFileError, new ReadFileErrorResponse
+            _wsClient.Send(AgentMessage.CreateJson(message.MessageId, MessageType.ReadFileError, new ReadFileErrorResponse
             {
                 Message = "Access denied: Path is outside allowed directory."
             }));
@@ -139,27 +147,35 @@ public sealed class FileCommandHandler
 
         if (!File.Exists(targetPath))
         {
-            _ = _wsClient.SendAsync(AgentMessage.CreateJson(message.MessageId, MessageType.ReadFileError, new ReadFileErrorResponse
+            _wsClient.Send(AgentMessage.CreateJson(message.MessageId, MessageType.ReadFileError, new ReadFileErrorResponse
             {
                 Message = "File not found."
             }));
             return;
         }
 
+        _ = SendFileAsync(message.MessageId, targetPath);
+    }
+
+    /// <summary>
+    /// Reads the file in the background and sends its content, or an error if reading fails.
+    /// </summary>
+    private async Task SendFileAsync(short messageId, string targetPath)
+    {
         try
         {
             // Transmit file content as raw binary bytes in the message body
             // TODO: transmitt large files in chunks if necessary
             byte[] fileBytes = await File.ReadAllBytesAsync(targetPath).ConfigureAwait(false);
-            _ = _wsClient.SendAsync(AgentMessage.CreateBinary(message.MessageId, MessageType.ReadFile, fileBytes));
+            await _wsClient.SendAsync(AgentMessage.CreateBinary(messageId, MessageType.ReadFile, fileBytes)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _plugin.Logger.LogError(ex, "Failed to read file: {Path}", targetPath);
-            _ = _wsClient.SendAsync(AgentMessage.CreateJson(message.MessageId, MessageType.ReadFileError, new ReadFileErrorResponse
+            await _wsClient.SendAsync(AgentMessage.CreateJson(messageId, MessageType.ReadFileError, new ReadFileErrorResponse
             {
                 Message = ex.Message
-            }));
+            })).ConfigureAwait(false);
         }
     }
 

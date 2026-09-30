@@ -41,7 +41,7 @@ public sealed class AgentMessage
     /// </summary>
     public byte[] ToBytes()
     {
-        var buffer = new byte[HeaderSize + Payload.Length];
+        byte[] buffer = new byte[HeaderSize + Payload.Length];
         BinaryPrimitives.WriteInt16BigEndian(buffer.AsSpan(0, 2), MessageId);
         buffer[2] = TypeCode;
         if (Payload.Length > 0)
@@ -82,7 +82,11 @@ public sealed class AgentMessage
     /// </summary>
     public string GetPayloadAsString()
     {
-        if (Payload.Length == 0) return string.Empty;
+        if (Payload.Length == 0)
+        {
+            return string.Empty;
+        }
+
         return Encoding.UTF8.GetString(Payload);
     }
 
@@ -91,7 +95,11 @@ public sealed class AgentMessage
     /// </summary>
     public T? GetPayloadAsJson<T>(JsonSerializerOptions? options = null)
     {
-        if (Payload.Length == 0) return default;
+        if (Payload.Length == 0)
+        {
+            return default;
+        }
+
         return JsonSerializer.Deserialize<T>(Payload, options ?? DefaultJsonOptions);
     }
 

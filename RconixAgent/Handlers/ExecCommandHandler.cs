@@ -4,10 +4,10 @@ using System.Threading.Tasks;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using Microsoft.Extensions.Logging;
+using RconixAgent.Config;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
 using RconixAgent.Services;
-using RconixAgent.Config;
 
 namespace RconixAgent.Handlers;
 
@@ -37,7 +37,7 @@ public sealed class ExecCommandHandler
                 Success = false,
                 Error = "Command cannot be empty."
             });
-            _ = _wsClient.SendAsync(response);
+            _wsClient.Send(response);
             return;
         }
 
@@ -49,7 +49,7 @@ public sealed class ExecCommandHandler
                 Success = false,
                 Error = "Remote command execution is disabled."
             });
-            _ = _wsClient.SendAsync(response);
+            _wsClient.Send(response);
             return;
         }
 
@@ -79,7 +79,7 @@ public sealed class ExecCommandHandler
                 };
             }
 
-            _ = _wsClient.SendAsync(AgentMessage.CreateJson(message.MessageId, MessageType.ExecCommand, response));
+            _wsClient.Send(AgentMessage.CreateJson(message.MessageId, MessageType.ExecCommand, response));
         });
     }
 }

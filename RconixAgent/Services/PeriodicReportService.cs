@@ -5,6 +5,7 @@ using CounterStrikeSharp.API.Modules.Timers;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Config;
 using RconixAgent.Protocol;
+using RconixAgent.Protocol.Models;
 using Timer = CounterStrikeSharp.API.Modules.Timers.Timer;
 
 namespace RconixAgent.Services;
@@ -55,13 +56,16 @@ public sealed class PeriodicReportService : IDisposable
     }
 
     // Connection events are raised on background threads; timers and stats collection require the main game thread
-    private void OnRegistered() => Server.NextFrame(StartTimer);
+    private void OnRegistered(object? sender, EventArgs e) => Server.NextFrame(StartTimer);
 
-    private void OnDisconnected() => Server.NextFrame(StopTimer);
+    private void OnDisconnected(object? sender, EventArgs e) => Server.NextFrame(StopTimer);
 
     private void StartTimer()
     {
-        if (_isDisposed) return;
+        if (_isDisposed)
+        {
+            return;
+        }
 
         StopTimer();
         SendReport();
@@ -85,8 +89,8 @@ public sealed class PeriodicReportService : IDisposable
 
         try
         {
-            var payload = _statsCollector.GetReportPayload();
-            _ = _wsClient.SendAsync(MessageType.Report, payload);
+            ReportPayload payload = _statsCollector.GetReportPayload();
+            _wsClient.Send(MessageType.Report, payload);
         }
         catch (Exception ex)
         {

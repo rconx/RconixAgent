@@ -24,7 +24,6 @@ public sealed class ConsoleLogService : IDisposable
     });
 
     private readonly CancellationTokenSource _cts = new();
-    private Task? _processingTask;
     private TextWriter? _originalConsoleOut;
     private ConsoleLogCaptureWriter? _captureWriter;
 
@@ -49,19 +48,25 @@ public sealed class ConsoleLogService : IDisposable
         }
 
         // Start background flushing task
-        _processingTask = Task.Run(ProcessLogsAsync);
+        _ = Task.Run(ProcessLogsAsync, _cts.Token);
     }
 
     public void EnqueueLog(string message, string level = "INFO")
     {
-        if (string.IsNullOrWhiteSpace(message)) return;
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return;
+        }
 
         // Skip internal agent log echo to prevent recursion loops
         if (message.Contains("[RconixAgent]", StringComparison.OrdinalIgnoreCase) ||
             message.Contains("[rconix]", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("[CsSharpAgent]", StringComparison.OrdinalIgnoreCase)) return;
+            message.Contains("[CsSharpAgent]", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
 
-        var payload = new ConsoleLogPayload
+        ConsoleLogPayload payload = new ConsoleLogPayload
         {
             Message = message.TrimEnd(),
             Level = level,
@@ -73,14 +78,14 @@ public sealed class ConsoleLogService : IDisposable
 
     private async Task ProcessLogsAsync()
     {
-        var reader = _logChannel.Reader;
-        var token = _cts.Token;
+        ChannelReader<ConsoleLogPayload> reader = _logChannel.Reader;
+        CancellationToken token = _cts.Token;
 
         try
         {
             while (await reader.WaitToReadAsync(token).ConfigureAwait(false))
             {
-                while (reader.TryRead(out var logItem))
+                while (reader.TryRead(out ConsoleLogPayload? logItem))
                 {
                     try
                     {
@@ -136,7 +141,7 @@ public sealed class ConsoleLogCaptureWriter : TextWriter
     private readonly TextWriter _inner;
     private readonly Action<string, string> _onLine;
     private readonly StringBuilder _lineBuffer = new();
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
 
     public override Encoding Encoding => _inner.Encoding;
 
@@ -167,7 +172,10 @@ public sealed class ConsoleLogCaptureWriter : TextWriter
     {
         _inner.Write(value);
 
-        if (string.IsNullOrEmpty(value)) return;
+        if (string.IsNullOrEmpty(value))
+        {
+            return;
+        }
 
         lock (_lock)
         {

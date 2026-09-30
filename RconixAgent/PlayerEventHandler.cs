@@ -1,3 +1,4 @@
+using System.Globalization;
 using CounterStrikeSharp.API.Core;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
@@ -30,7 +31,7 @@ public sealed class PlayerEventHandler
 
     private HookResult OnPlayerConnectFull(EventPlayerConnectFull @event, GameEventInfo info)
     {
-        var player = @event.Userid;
+        CCSPlayerController? player = @event.Userid;
         if (player == null || !player.IsValid)
         {
             return HookResult.Continue;
@@ -39,7 +40,7 @@ public sealed class PlayerEventHandler
         int slot = player.Slot;
         _statsCollector.RecordPlayerConnected(slot);
 
-        var eventPayload = new PlayerConnectedEventPayload
+        PlayerConnectedEventPayload eventPayload = new PlayerConnectedEventPayload
         {
             Slot = slot,
             Nickname = player.PlayerName,
@@ -49,26 +50,26 @@ public sealed class PlayerEventHandler
             Team = PlayerUtils.ResolvePlayerTeam(player),
             Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         };
-        _ = _wsClient.SendAsync(MessageType.PlayerConnect, eventPayload);
+        _wsClient.Send(MessageType.PlayerConnect, eventPayload);
 
         return HookResult.Continue;
     }
 
     private HookResult OnPlayerDisconnect(EventPlayerDisconnect @event, GameEventInfo info)
     {
-        var player = @event.Userid;
+        CCSPlayerController? player = @event.Userid;
         int slot = player != null && player.IsValid ? player.Slot : @event.Playerid;
 
         _statsCollector.RecordPlayerDisconnected(slot);
 
-        var eventPayload = new PlayerDisconnectedEventPayload
+        PlayerDisconnectedEventPayload eventPayload = new PlayerDisconnectedEventPayload
         {
             Slot = slot,
             SteamId = PlayerUtils.ResolveSteamId(player),
-            Reason = @event.Reason.ToString(),
+            Reason = @event.Reason.ToString(CultureInfo.InvariantCulture),
             Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         };
-        _ = _wsClient.SendAsync(MessageType.PlayerDisconnect, eventPayload);
+        _wsClient.Send(MessageType.PlayerDisconnect, eventPayload);
 
         return HookResult.Continue;
     }

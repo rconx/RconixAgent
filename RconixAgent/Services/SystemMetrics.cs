@@ -47,7 +47,7 @@ public static class SystemMetrics
     {
         try
         {
-            var prev = _lastSample;
+            CpuSample prev = _lastSample;
             long now = Stopwatch.GetTimestamp();
 
             CurrentProcess.Refresh();

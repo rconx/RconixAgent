@@ -18,7 +18,7 @@ public sealed class PlayerConnectedEventPayload
     public string? IpAddress { get; set; }
 
     [JsonPropertyName("ping")]
-    public UInt32 Ping { get; set; }
+    public uint Ping { get; set; }
 
     [JsonPropertyName("team")]
     public PlayerTeam Team { get; set; }

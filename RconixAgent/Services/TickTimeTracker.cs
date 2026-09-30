@@ -51,7 +51,7 @@ public sealed class TickTimeTracker
             return null;
         }
 
-        var info = new TickTimeInfo
+        TickTimeInfo info = new TickTimeInfo
         {
             AvgMs = ToMilliseconds((double)_totalTicks / _sampleCount),
             MinMs = ToMilliseconds(_minTicks),

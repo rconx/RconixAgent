@@ -18,7 +18,6 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
 
     public AgentConfig Config { get; set; } = new();
 
-    private StatsCollector? _statsCollector;
     private AgentWebSocketClient? _wsClient;
     private ConsoleLogService? _consoleLogService;
     private PeriodicReportService? _periodicReportService;
@@ -36,10 +35,10 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         string gameDirectory = ResolveGameDirectory();
         TickTimeTracker tickTimeTracker = new TickTimeTracker();
         tickTimeTracker.Register(this);
-        _statsCollector = new StatsCollector(this, Config, gameDirectory, tickTimeTracker);
+        StatsCollector statsCollector = new StatsCollector(this, Config, gameDirectory, tickTimeTracker);
 
         // Initialize WebSocket Client; the CONNECT payload is gathered here since it requires the main game thread
-        _wsClient = new AgentWebSocketClient(Config, _statsCollector.GetConnectPayload(), Logger);
+        _wsClient = new AgentWebSocketClient(Config, statsCollector.GetConnectPayload(), Logger);
         MessageDispatcher messageDispatcher = new MessageDispatcher(
             new ExecCommandHandler(this, Config, _wsClient),
             new FileCommandHandler(this, Config, _wsClient, gameDirectory),
@@ -53,10 +52,10 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         }
 
         // Hook Player Connect & Disconnect Events
-        new PlayerEventHandler(this, _statsCollector, _wsClient).Register();
+        new PlayerEventHandler(this, statsCollector, _wsClient).Register();
 
         // Start Periodic Reporting if configured; subscribes to connection events, so it must precede the client start
-        _periodicReportService = new PeriodicReportService(this, Config, _statsCollector, _wsClient, Logger);
+        _periodicReportService = new PeriodicReportService(this, Config, statsCollector, _wsClient, Logger);
         _periodicReportService.Start();
 
         // Start WebSocket Client Connection
@@ -87,7 +86,7 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
     /// <summary>
     /// Returns the game directory, falling back to the application base directory if it cannot be determined.
     /// </summary>
-    private static string ResolveGameDirectory()
+    private string ResolveGameDirectory()
     {
         try
         {
@@ -97,9 +96,13 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
                 return gameDirectory;
             }
         }
-        catch
+        catch (Exception ex)
         {
+            Logger.LogWarning(ex, "Failed to resolve game directory");
         }
-        return AppDomain.CurrentDomain.BaseDirectory;
+
+        string fallbackDirectory = AppDomain.CurrentDomain.BaseDirectory;
+        Logger.LogWarning("Game directory is unavailable, falling back to {Directory}", fallbackDirectory);
+        return fallbackDirectory;
     }
 }
