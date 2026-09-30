@@ -27,15 +27,12 @@ public sealed class ConnectPayload
     public string? Map { get; set; }
 
     [JsonPropertyName("hostname")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Hostname { get; set; }
 
     [JsonPropertyName("server_ip")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ServerIp { get; set; }
 
     [JsonPropertyName("server_port")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Port { get; set; }
 
     [JsonPropertyName("send_console_logs")]
