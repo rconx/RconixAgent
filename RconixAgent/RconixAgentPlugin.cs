@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
@@ -37,8 +38,8 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         tickTimeTracker.Register(this);
         StatsCollector statsCollector = new StatsCollector(this, Config, gameDirectory, tickTimeTracker);
 
-        // Initialize WebSocket Client; the CONNECT payload is gathered here since it requires the main game thread
-        _wsClient = new AgentWebSocketClient(Config, statsCollector.GetConnectPayload(), Logger);
+        // Initialize WebSocket Client; the CONNECT payload requires the main game thread, so it is gathered on the next frame
+        _wsClient = new AgentWebSocketClient(Config, () => GatherOnNextFrame(statsCollector.GetConnectPayload), Logger);
         MessageDispatcher messageDispatcher = new MessageDispatcher(
             new ExecCommandHandler(this, Config, _wsClient),
             new FileCommandHandler(this, Config, _wsClient, gameDirectory),
@@ -58,8 +59,16 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         _periodicReportService = new PeriodicReportService(this, Config, statsCollector, _wsClient, Logger);
         _periodicReportService.Start();
 
-        // Start WebSocket Client Connection
-        _wsClient.Start(messageDispatcher);
+        // Start WebSocket Client Connection; on server startup the game globals (map, max players, players, convars)
+        // are not initialized until the first map loads, so connecting is deferred until then
+        if (hotReload)
+        {
+            _wsClient.Start(messageDispatcher);
+        }
+        else
+        {
+            RegisterListener<Listeners.OnMapStart>(_ => _wsClient?.Start(messageDispatcher));
+        }
 
         Logger.LogInformation("RconixAgent successfully loaded. Target Server URL: {Url}", Config.ServerUrl);
     }
@@ -81,6 +90,26 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         _wsClient = null;
 
         Logger.LogInformation("RconixAgent unloaded.");
+    }
+
+    /// <summary>
+    /// Runs the given function on the main game thread during the next frame and returns its result.
+    /// </summary>
+    private static Task<T> GatherOnNextFrame<T>(Func<T> func)
+    {
+        TaskCompletionSource<T> tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Server.NextFrame(() =>
+        {
+            try
+            {
+                tcs.SetResult(func());
+            }
+            catch (Exception ex)
+            {
+                tcs.SetException(ex);
+            }
+        });
+        return tcs.Task;
     }
 
     /// <summary>
