@@ -71,6 +71,19 @@ public static class SystemMetrics
         }
     }
 
+    public static long? GetTotalMemory()
+    {
+        try
+        {
+            long totalMemory = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+            return totalMemory > 0 ? totalMemory : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Returns current working set, private memory, and GC memory.
     /// </summary>

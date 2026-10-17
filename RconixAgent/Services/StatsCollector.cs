@@ -73,6 +73,7 @@ public sealed class StatsCollector
             AllowRemoteExec = _config.AllowRemoteExec,
             CpuUsage = SystemMetrics.GetCpuUsage(),
             MemoryUsage = SystemMetrics.GetMemoryUsage(),
+            TotalMemory = SystemMetrics.GetTotalMemory(),
             Players = GetPlayersList(),
             Plugins = GetInstalledPlugins()
         };
@@ -87,6 +88,7 @@ public sealed class StatsCollector
         {
             CpuUsage = SystemMetrics.GetCpuUsage(),
             MemoryUsage = SystemMetrics.GetMemoryUsage(),
+            TotalMemory = SystemMetrics.GetTotalMemory(),
             MaxPlayersLimit = GetMaxPlayers(),
             Map = GetCurrentMap(),
             TickTime = _tickTimeTracker.GetAndReset(),

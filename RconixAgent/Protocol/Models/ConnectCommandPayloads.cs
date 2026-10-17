@@ -44,6 +44,9 @@ public sealed class ConnectPayload
     [JsonPropertyName("cpu_usage")]
     public double CpuUsage { get; set; }
 
+    [JsonPropertyName("total_memory")]
+    public long? TotalMemory { get; set; }
+
     [JsonPropertyName("memory_usage")]
     public MemoryInfo MemoryUsage { get; set; } = new();
 
