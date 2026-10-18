@@ -89,7 +89,7 @@ public sealed class StatsCollector
             MemoryUsage = SystemMetrics.GetMemoryUsage(),
             MaxPlayersLimit = GetMaxPlayers(),
             Map = GetCurrentMap(),
-            TickTime = _tickTimeTracker.GetAndReset(),
+            TickStats = _tickTimeTracker.GetAndReset(),
             Players = GetPlayersList(),
             Plugins = GetInstalledPlugins()
         };

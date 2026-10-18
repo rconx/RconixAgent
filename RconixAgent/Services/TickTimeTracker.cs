@@ -6,64 +6,142 @@ using RconixAgent.Protocol.Models;
 namespace RconixAgent.Services;
 
 /// <summary>
-/// Measures the real wall-clock duration of server ticks and aggregates it between reports.
+/// Aggregates entity-think work duration and late tick starts between reports.
+/// Collection stays disabled until a registered reporting session starts.
 /// All members must be called on the main game thread.
 /// </summary>
 public sealed class TickTimeTracker
 {
-    private long _lastTickTimestamp;
-    private long _totalTicks;
-    private long _minTicks = long.MaxValue;
-    private long _maxTicks;
-    private int _sampleCount;
+    private static readonly double LateTickThreshold = Stopwatch.Frequency * (1.5 / 64);
+    // Keep these bounds and the overflow bucket aligned with the server's p99 calculation.
+    private static readonly int[] WorkBucketUpperBoundsUs = [500, 1000, 2000, 3000, 4000, 6000, 8000, 12000, 15625];
+
+    private readonly Func<long> _getTimestamp;
+    private bool _isCollecting;
+    private long? _lastTickTimestamp;
+    private long? _workStartTimestamp;
+    private int _count;
+    private int _late;
+    private long _workSumUs;
+    private long _workMaxUs;
+    private int[] _workHistogram = new int[10];
+
+    public TickTimeTracker() : this(Stopwatch.GetTimestamp)
+    {
+    }
+
+    internal TickTimeTracker(Func<long> getTimestamp)
+    {
+        _getTimestamp = getTimestamp;
+    }
+
+    /// <summary>
+    /// Starts a fresh reporting session after the agent registers.
+    /// </summary>
+    public void StartCollection()
+    {
+        StopCollection();
+        _isCollecting = true;
+    }
+
+    /// <summary>
+    /// Stops collection and discards samples and timing baselines from the old session.
+    /// </summary>
+    public void StopCollection()
+    {
+        _isCollecting = false;
+        ResetWindow();
+        ResetTickTimestamps();
+    }
 
     public void Register(BasePlugin plugin)
     {
         plugin.RegisterListener<Listeners.OnTick>(OnTick);
+        plugin.RegisterListener<Listeners.OnServerPreEntityThink>(OnPreEntityThink);
+        plugin.RegisterListener<Listeners.OnServerPostEntityThink>(OnPostEntityThink);
 
-        // Ticks stop while hibernating or changing maps; drop the gap so it isn't counted as a single long tick
-        plugin.RegisterListener<Listeners.OnServerHibernationUpdate>(_ => _lastTickTimestamp = 0);
-        plugin.RegisterListener<Listeners.OnMapStart>(_ => _lastTickTimestamp = 0);
+        // Drop pause gaps and any unfinished measurement, retaining completed samples for the report.
+        plugin.RegisterListener<Listeners.OnServerHibernationUpdate>(_ => ResetTickTimestamps());
+        plugin.RegisterListener<Listeners.OnMapStart>(_ => ResetTickTimestamps());
     }
 
-    private void OnTick()
+    internal void OnTick()
     {
-        long now = Stopwatch.GetTimestamp();
-        if (_lastTickTimestamp != 0)
+        if (!_isCollecting)
         {
-            long elapsed = now - _lastTickTimestamp;
-            _totalTicks += elapsed;
-            _minTicks = Math.Min(_minTicks, elapsed);
-            _maxTicks = Math.Max(_maxTicks, elapsed);
-            _sampleCount++;
+            return;
+        }
+
+        long now = _getTimestamp();
+        if (_lastTickTimestamp is long previous && now - previous > LateTickThreshold)
+        {
+            _late++;
         }
         _lastTickTimestamp = now;
     }
 
-    /// <summary>
-    /// Returns tick time stats collected since the previous call and starts a new measurement window.
-    /// Returns null if no ticks were measured.
-    /// </summary>
-    public TickTimeInfo? GetAndReset()
+    internal void OnPreEntityThink()
     {
-        if (_sampleCount == 0)
+        if (_isCollecting)
         {
-            return null;
+            _workStartTimestamp = _getTimestamp();
         }
+    }
 
-        TickTimeInfo info = new TickTimeInfo
+    internal void OnPostEntityThink()
+    {
+        if (!_isCollecting || _workStartTimestamp is not long startedAt)
         {
-            AvgMs = ToMilliseconds((double)_totalTicks / _sampleCount),
-            MinMs = ToMilliseconds(_minTicks),
-            MaxMs = ToMilliseconds(_maxTicks)
+            return;
+        }
+        long elapsed = _getTimestamp() - startedAt;
+        _workStartTimestamp = null;
+
+        double workMicroseconds = elapsed * 1_000_000.0 / Stopwatch.Frequency;
+        long workUs = (long)workMicroseconds;
+        _count++;
+        _workSumUs += workUs;
+        _workMaxUs = Math.Max(_workMaxUs, workUs);
+
+        int bucket = 0;
+        while (bucket < WorkBucketUpperBoundsUs.Length && workMicroseconds > WorkBucketUpperBoundsUs[bucket])
+        {
+            bucket++;
+        }
+        _workHistogram[bucket]++;
+    }
+
+    internal void ResetTickTimestamps()
+    {
+        _lastTickTimestamp = null;
+        _workStartTimestamp = null;
+    }
+
+    /// <summary>
+    /// Returns work statistics since the previous report and starts a new window.
+    /// Returns null when no complete ticks were measured.
+    /// </summary>
+    public TickStatsInfo? GetAndReset()
+    {
+        TickStatsInfo? info = _count == 0 ? null : new TickStatsInfo
+        {
+            Count = _count,
+            Late = _late,
+            WorkSumUs = _workSumUs,
+            WorkMaxUs = _workMaxUs,
+            WorkHistogram = _workHistogram
         };
 
-        _totalTicks = 0;
-        _minTicks = long.MaxValue;
-        _maxTicks = 0;
-        _sampleCount = 0;
+        ResetWindow();
         return info;
     }
 
-    private static double ToMilliseconds(double stopwatchTicks) => stopwatchTicks * 1000.0 / Stopwatch.Frequency;
+    private void ResetWindow()
+    {
+        _count = 0;
+        _late = 0;
+        _workSumUs = 0;
+        _workMaxUs = 0;
+        _workHistogram = new int[10];
+    }
 }

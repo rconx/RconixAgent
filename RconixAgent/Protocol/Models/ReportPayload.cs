@@ -17,8 +17,8 @@ public sealed class ReportPayload
     [JsonPropertyName("map")]
     public string? Map { get; set; }
 
-    [JsonPropertyName("tick_time")]
-    public TickTimeInfo? TickTime { get; set; }
+    [JsonPropertyName("tick_stats")]
+    public TickStatsInfo? TickStats { get; set; }
 
     [JsonPropertyName("players")]
     public required IReadOnlyList<PlayerInfo> Players { get; set; }
