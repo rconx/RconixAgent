@@ -27,6 +27,7 @@ public class TickStatsTests
     {
         long now = 0;
         TickTimeTracker tracker = new(() => now);
+        tracker.StartCollection();
         RecordTick(tracker, ref now, 0, 1000);
         RecordTick(tracker, ref now, 15625, 2500);
         RecordTick(tracker, ref now, 31250, 14200);
@@ -67,6 +68,7 @@ public class TickStatsTests
     {
         long now = 0;
         TickTimeTracker tracker = new(() => now);
+        tracker.StartCollection();
         RecordTick(tracker, ref now, 0, workUs);
 
         TickStatsInfo stats = Assert.IsType<TickStatsInfo>(tracker.GetAndReset());
@@ -86,6 +88,7 @@ public class TickStatsTests
     {
         long now = 0;
         TickTimeTracker tracker = new(() => now);
+        tracker.StartCollection();
         RecordTick(tracker, ref now, 0, 1000);
         RecordTick(tracker, ref now, intervalUs, 1000);
 
@@ -99,6 +102,7 @@ public class TickStatsTests
     {
         long now = 0;
         TickTimeTracker tracker = new(() => now);
+        tracker.StartCollection();
         RecordTick(tracker, ref now, 0, 1000);
         TickStatsInfo first = Assert.IsType<TickStatsInfo>(tracker.GetAndReset());
         Assert.Null(tracker.GetAndReset());
@@ -124,6 +128,7 @@ public class TickStatsTests
     {
         long now = 0;
         TickTimeTracker tracker = new(() => now);
+        tracker.StartCollection();
         RecordTick(tracker, ref now, 0, 1000);
         now = ToTimestamp(15625);
         tracker.OnTick();
@@ -145,6 +150,7 @@ public class TickStatsTests
     {
         long now = 0;
         TickTimeTracker tracker = new(() => now);
+        tracker.StartCollection();
         tracker.OnPostEntityThink();
         Assert.Null(tracker.GetAndReset());
         RecordTick(tracker, ref now, 0, 1000);
@@ -171,6 +177,114 @@ public class TickStatsTests
         Assert.Equal(9600000L, tick.GetProperty("work_sum_us").GetInt64());
         Assert.Equal(14200L, tick.GetProperty("work_max_us").GetInt64());
         Assert.Equal(stats.WorkHistogram, tick.GetProperty("work_histogram").EnumerateArray().Select(item => item.GetInt32()));
+    }
+
+    [Fact]
+    public void TicksBeforeRegistrationAreIgnoredAndTheImmediateReportHasNoTickStats()
+    {
+        long now = 0;
+        int timestampReads = 0;
+        TickTimeTracker tracker = new(() =>
+        {
+            timestampReads++;
+            return now;
+        });
+        RecordTick(tracker, ref now, 0, 1000);
+        RecordTick(tracker, ref now, 10_000_000, 2000);
+        Assert.Equal(0, timestampReads);
+        Assert.Null(tracker.GetAndReset());
+
+        tracker.StartCollection();
+        ReportPayload immediateReport = new() { TickStats = tracker.GetAndReset(), Players = [], Plugins = [] };
+        using JsonDocument json = JsonDocument.Parse(AgentMessage.CreateJson(1, MessageType.Report, immediateReport).Payload);
+        Assert.False(json.RootElement.TryGetProperty("tick_stats", out _));
+
+        RecordTick(tracker, ref now, 20_000_000, 500);
+        TickStatsInfo stats = Assert.IsType<TickStatsInfo>(tracker.GetAndReset());
+        Assert.Equal(1, stats.Count);
+        Assert.Equal(0, stats.Late);
+        Assert.Equal(500L, stats.WorkSumUs);
+    }
+
+    [Fact]
+    public void DisconnectDiscardsUnreportedSamplesAndIgnoresOfflineTicks()
+    {
+        long now = 0;
+        TickTimeTracker tracker = new(() => now);
+        tracker.StartCollection();
+        RecordTick(tracker, ref now, 0, 1000);
+        RecordTick(tracker, ref now, 30000, 2000);
+        tracker.StopCollection();
+        RecordTick(tracker, ref now, 10_000_000, 3000);
+        tracker.ResetTickTimestamps();
+        RecordTick(tracker, ref now, 20_000_000, 4000);
+
+        Assert.Null(tracker.GetAndReset());
+    }
+
+    [Fact]
+    public void ReconnectionStartsANewWindowWithoutOldSamplesOrALatePause()
+    {
+        long now = 0;
+        TickTimeTracker tracker = new(() => now);
+        tracker.StartCollection();
+        RecordTick(tracker, ref now, 0, 1000);
+        TickStatsInfo previousReport = Assert.IsType<TickStatsInfo>(tracker.GetAndReset());
+        RecordTick(tracker, ref now, 30000, 2000);
+        tracker.StopCollection();
+        RecordTick(tracker, ref now, 10_000_000, 3000);
+        tracker.StartCollection();
+
+        Assert.Null(tracker.GetAndReset());
+        RecordTick(tracker, ref now, 20_000_000, 500);
+        TickStatsInfo stats = Assert.IsType<TickStatsInfo>(tracker.GetAndReset());
+        Assert.Equal(1, stats.Count);
+        Assert.Equal(0, stats.Late);
+        Assert.Equal(500L, stats.WorkSumUs);
+        Assert.Equal(500L, stats.WorkMaxUs);
+        Assert.Equal(1, stats.WorkHistogram[0]);
+        Assert.Equal(1, stats.WorkHistogram.Sum());
+        Assert.Equal(1, previousReport.WorkHistogram[1]);
+    }
+
+    [Fact]
+    public void ReconnectionDoesNotCompleteWorkStartedInTheOldSession()
+    {
+        long now = 0;
+        TickTimeTracker tracker = new(() => now);
+        tracker.StartCollection();
+        tracker.OnTick();
+        tracker.OnPreEntityThink();
+        tracker.StopCollection();
+        now = ToTimestamp(10_000_000);
+        tracker.StartCollection();
+        tracker.OnPostEntityThink();
+
+        Assert.Null(tracker.GetAndReset());
+        RecordTick(tracker, ref now, 20_000_000, 1000);
+        TickStatsInfo stats = Assert.IsType<TickStatsInfo>(tracker.GetAndReset());
+        Assert.Equal(1, stats.Count);
+        Assert.Equal(0, stats.Late);
+        Assert.Equal(1000L, stats.WorkSumUs);
+    }
+
+    [Fact]
+    public void StartingCollectionAlwaysClearsThePreviousSession()
+    {
+        long now = 0;
+        TickTimeTracker tracker = new(() => now);
+        tracker.StartCollection();
+        RecordTick(tracker, ref now, 0, 1000);
+        RecordTick(tracker, ref now, 30000, 2000);
+        tracker.StartCollection();
+
+        Assert.Null(tracker.GetAndReset());
+        RecordTick(tracker, ref now, 10_000_000, 500);
+        TickStatsInfo stats = Assert.IsType<TickStatsInfo>(tracker.GetAndReset());
+        Assert.Equal(1, stats.Count);
+        Assert.Equal(0, stats.Late);
+        Assert.Equal(500L, stats.WorkSumUs);
+        Assert.Equal(1, stats.WorkHistogram.Sum());
     }
 
     private static void RecordTick(TickTimeTracker tracker, ref long now, double startUs, double workUs)

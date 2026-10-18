@@ -7,6 +7,7 @@ namespace RconixAgent.Services;
 
 /// <summary>
 /// Aggregates entity-think work duration and late tick starts between reports.
+/// Collection stays disabled until a registered reporting session starts.
 /// All members must be called on the main game thread.
 /// </summary>
 public sealed class TickTimeTracker
@@ -16,6 +17,7 @@ public sealed class TickTimeTracker
     private static readonly int[] WorkBucketUpperBoundsUs = [500, 1000, 2000, 3000, 4000, 6000, 8000, 12000, 15625];
 
     private readonly Func<long> _getTimestamp;
+    private bool _isCollecting;
     private long? _lastTickTimestamp;
     private long? _workStartTimestamp;
     private int _count;
@@ -33,6 +35,25 @@ public sealed class TickTimeTracker
         _getTimestamp = getTimestamp;
     }
 
+    /// <summary>
+    /// Starts a fresh reporting session after the agent registers.
+    /// </summary>
+    public void StartCollection()
+    {
+        StopCollection();
+        _isCollecting = true;
+    }
+
+    /// <summary>
+    /// Stops collection and discards samples and timing baselines from the old session.
+    /// </summary>
+    public void StopCollection()
+    {
+        _isCollecting = false;
+        ResetWindow();
+        ResetTickTimestamps();
+    }
+
     public void Register(BasePlugin plugin)
     {
         plugin.RegisterListener<Listeners.OnTick>(OnTick);
@@ -46,6 +67,11 @@ public sealed class TickTimeTracker
 
     internal void OnTick()
     {
+        if (!_isCollecting)
+        {
+            return;
+        }
+
         long now = _getTimestamp();
         if (_lastTickTimestamp is long previous && now - previous > LateTickThreshold)
         {
@@ -56,12 +82,15 @@ public sealed class TickTimeTracker
 
     internal void OnPreEntityThink()
     {
-        _workStartTimestamp = _getTimestamp();
+        if (_isCollecting)
+        {
+            _workStartTimestamp = _getTimestamp();
+        }
     }
 
     internal void OnPostEntityThink()
     {
-        if (_workStartTimestamp is not long startedAt)
+        if (!_isCollecting || _workStartTimestamp is not long startedAt)
         {
             return;
         }
@@ -103,11 +132,16 @@ public sealed class TickTimeTracker
             WorkHistogram = _workHistogram
         };
 
+        ResetWindow();
+        return info;
+    }
+
+    private void ResetWindow()
+    {
         _count = 0;
         _late = 0;
         _workSumUs = 0;
         _workMaxUs = 0;
         _workHistogram = new int[10];
-        return info;
     }
 }

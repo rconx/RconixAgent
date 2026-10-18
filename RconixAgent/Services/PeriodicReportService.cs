@@ -19,6 +19,7 @@ public sealed class PeriodicReportService : IDisposable
     private readonly BasePlugin _plugin;
     private readonly AgentConfig _config;
     private readonly StatsCollector _statsCollector;
+    private readonly TickTimeTracker _tickTimeTracker;
     private readonly AgentWebSocketClient _wsClient;
     private readonly ILogger _logger;
 
@@ -29,12 +30,14 @@ public sealed class PeriodicReportService : IDisposable
         BasePlugin plugin,
         AgentConfig config,
         StatsCollector statsCollector,
+        TickTimeTracker tickTimeTracker,
         AgentWebSocketClient wsClient,
         ILogger logger)
     {
         _plugin = plugin;
         _config = config;
         _statsCollector = statsCollector;
+        _tickTimeTracker = tickTimeTracker;
         _wsClient = wsClient;
         _logger = logger;
     }
@@ -62,12 +65,14 @@ public sealed class PeriodicReportService : IDisposable
 
     private void StartTimer()
     {
-        if (_isDisposed)
+        if (_isDisposed || !_wsClient.IsRegistered)
         {
             return;
         }
 
         StopTimer();
+        // The immediate report must not include ticks from startup or an earlier connection.
+        _tickTimeTracker.StartCollection();
         SendReport();
 
         // Timer callbacks run on the main game thread, so stats can be collected synchronously
@@ -78,6 +83,7 @@ public sealed class PeriodicReportService : IDisposable
     {
         _timer?.Kill();
         _timer = null;
+        _tickTimeTracker.StopCollection();
     }
 
     private void SendReport()
