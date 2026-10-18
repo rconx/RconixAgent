@@ -1,4 +1,3 @@
-using System.Globalization;
 using CounterStrikeSharp.API.Core;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
@@ -66,7 +65,7 @@ public sealed class PlayerEventHandler
         {
             Slot = slot,
             SteamId = PlayerUtils.ResolveSteamId(player),
-            Reason = @event.Reason.ToString(CultureInfo.InvariantCulture),
+            Reason = @event.Reason,
             Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         };
         _wsClient.Send(MessageType.PlayerDisconnect, eventPayload);

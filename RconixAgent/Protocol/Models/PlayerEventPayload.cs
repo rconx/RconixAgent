@@ -39,7 +39,7 @@ public sealed class PlayerDisconnectedEventPayload
     public string? SteamId { get; set; }
 
     [JsonPropertyName("reason")]
-    public string? Reason { get; set; }
+    public int Reason { get; set; }
 
     [JsonPropertyName("timestamp")]
     public long Timestamp { get; set; }
