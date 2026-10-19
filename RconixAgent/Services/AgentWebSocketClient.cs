@@ -265,11 +265,13 @@ public sealed class AgentWebSocketClient : IDisposable
             || !string.Equals(redirectUrl, redirectUrl.Trim(), StringComparison.Ordinal)
             || !Uri.IsWellFormedUriString(redirectUrl, UriKind.Absolute)
             || !Uri.TryCreate(redirectUrl, UriKind.Absolute, out Uri? candidate)
-            || (candidate.Scheme != "ws" && candidate.Scheme != "wss")
+            || (!string.Equals(candidate.Scheme, "ws", StringComparison.Ordinal)
+                && !string.Equals(candidate.Scheme, "wss", StringComparison.Ordinal))
             || string.IsNullOrEmpty(candidate.Host)
             || !string.IsNullOrEmpty(candidate.UserInfo)
             || !string.IsNullOrEmpty(candidate.Fragment)
-            || (currentUri.Scheme == "wss" && candidate.Scheme != "wss")
+            || (string.Equals(currentUri.Scheme, "wss", StringComparison.Ordinal)
+                && !string.Equals(candidate.Scheme, "wss", StringComparison.Ordinal))
             || candidate == currentUri)
         {
             return false;
