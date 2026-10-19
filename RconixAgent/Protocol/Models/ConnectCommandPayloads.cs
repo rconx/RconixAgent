@@ -56,6 +56,9 @@ public sealed class ConnectPayload
 
 public sealed class ConnectResponse
 {
+    [JsonPropertyName("redirect_url")]
+    public string? RedirectUrl { get; set; }
+
     [JsonPropertyName("success")]
     public bool Success { get; set; } = false;
 

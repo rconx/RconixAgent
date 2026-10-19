@@ -32,6 +32,8 @@ public sealed class AgentWebSocketClient : IDisposable
     private readonly Timer _connectRetryTimer;
 
     private ClientWebSocket? _webSocket;
+    // Runtime endpoint only; keep the user's configured bootstrap URL unchanged.
+    private Uri? _redirectUri;
     private MessageDispatcher? _dispatcher;
     private int _messageIdCounter;
     private int _isStarted;
@@ -109,7 +111,7 @@ public sealed class AgentWebSocketClient : IDisposable
             return;
         }
 
-        Uri uri = new Uri(_config.ServerUrl);
+        Uri uri = _redirectUri ?? new Uri(_config.ServerUrl);
         ClientWebSocket ws = new ClientWebSocket();
 
         try
@@ -193,7 +195,7 @@ public sealed class AgentWebSocketClient : IDisposable
     }
 
     /// <summary>
-    /// Handles the server's response to CONNECT: registers the agent on success, stops the client on rejection.
+    /// Registers on success, follows valid regional redirects, and stops only on authentication rejection.
     /// </summary>
     private void HandleConnectResponse(AgentMessage message)
     {
@@ -217,7 +219,25 @@ public sealed class AgentWebSocketClient : IDisposable
             _logger.LogInformation("Agent registered with server");
             RaiseEvent(Registered, nameof(Registered));
         }
-        else
+        else if (response.RedirectUrl != null)
+        {
+            Uri currentUri = _redirectUri ?? new Uri(_config.ServerUrl);
+            if (TryGetRedirectUri(response.RedirectUrl, currentUri, out Uri? redirectUri))
+            {
+                _redirectUri = redirectUri;
+                _logger.LogInformation("Server requested a regional redirect to {Uri}", redirectUri);
+            }
+            else
+            {
+                _logger.LogWarning("Server supplied an invalid CONNECT redirect; retrying the current endpoint");
+            }
+
+            // End this receive loop and let ConnectAsync clean up before scheduling the next connection.
+            ScheduleTimer(_connectRetryTimer, Timeout.InfiniteTimeSpan);
+            _webSocket?.Abort();
+        }
+        else if (string.Equals(response.Error, "Invalid authentication token", StringComparison.Ordinal)
+                 || string.Equals(response.Error, "Already authenticated with a different authentication token.", StringComparison.Ordinal))
         {
             _logger.LogError("Server rejected CONNECT: {Error}. The agent will not reconnect until the plugin is reloaded.", response.Error);
             try
@@ -229,6 +249,33 @@ public sealed class AgentWebSocketClient : IDisposable
                 // Client has been disposed, which already cancelled the token
             }
         }
+        else
+        {
+            // The protocol has no structured error code. Unknown errors must not disable the agent.
+            _logger.LogWarning("CONNECT failed: {Error}. Retrying after reconnect.", response.Error);
+            ScheduleTimer(_connectRetryTimer, Timeout.InfiniteTimeSpan);
+            _webSocket?.Abort();
+        }
+    }
+
+    private static bool TryGetRedirectUri(string redirectUrl, Uri currentUri, out Uri? redirectUri)
+    {
+        redirectUri = null;
+        if (string.IsNullOrWhiteSpace(redirectUrl)
+            || !Uri.IsWellFormedUriString(redirectUrl, UriKind.Absolute)
+            || !Uri.TryCreate(redirectUrl, UriKind.Absolute, out Uri? candidate)
+            || (candidate.Scheme != "ws" && candidate.Scheme != "wss")
+            || string.IsNullOrEmpty(candidate.Host)
+            || !string.IsNullOrEmpty(candidate.UserInfo)
+            || !string.IsNullOrEmpty(candidate.Fragment)
+            || (currentUri.Scheme == "wss" && candidate.Scheme != "wss")
+            || candidate == currentUri)
+        {
+            return false;
+        }
+
+        redirectUri = candidate;
+        return true;
     }
 
     /// <summary>
