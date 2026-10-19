@@ -71,8 +71,9 @@ public sealed class PeriodicReportService : IDisposable
         }
 
         StopTimer();
-        // The immediate report must not include ticks from startup or an earlier connection.
+        // The immediate report must not include ticks or traffic from an earlier connection.
         _tickTimeTracker.StartCollection();
+        _statsCollector.ResetNetworkUsage();
         SendReport();
 
         // Timer callbacks run on the main game thread, so stats can be collected synchronously

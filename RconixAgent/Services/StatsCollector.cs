@@ -22,6 +22,7 @@ namespace RconixAgent.Services;
 /// </summary>
 public sealed class StatsCollector
 {
+    private readonly NetworkCollector _networkCollector = new();
     private readonly BasePlugin _plugin;
     private readonly AgentConfig _config;
     private readonly string _gameDirectory;
@@ -78,6 +79,8 @@ public sealed class StatsCollector
         };
     }
 
+    public void ResetNetworkUsage() => _networkCollector.Reset();
+
     /// <summary>
     /// Gathers data for periodic REPORT message. Must be called on main game thread.
     /// </summary>
@@ -90,6 +93,7 @@ public sealed class StatsCollector
             MaxPlayersLimit = GetMaxPlayers(),
             Map = GetCurrentMap(),
             TickStats = _tickTimeTracker.GetAndReset(),
+            Network = _networkCollector.Collect(),
             Players = GetPlayersList(),
             Plugins = GetInstalledPlugins()
         };
