@@ -262,6 +262,7 @@ public sealed class AgentWebSocketClient : IDisposable
     {
         redirectUri = null;
         if (string.IsNullOrWhiteSpace(redirectUrl)
+            || !string.Equals(redirectUrl, redirectUrl.Trim(), StringComparison.Ordinal)
             || !Uri.IsWellFormedUriString(redirectUrl, UriKind.Absolute)
             || !Uri.TryCreate(redirectUrl, UriKind.Absolute, out Uri? candidate)
             || (candidate.Scheme != "ws" && candidate.Scheme != "wss")
