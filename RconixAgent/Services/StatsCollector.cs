@@ -22,19 +22,20 @@ namespace RconixAgent.Services;
 /// </summary>
 public sealed class StatsCollector
 {
-    private readonly NetworkCollector _networkCollector = new();
     private readonly BasePlugin _plugin;
     private readonly AgentConfig _config;
     private readonly string _gameDirectory;
     private readonly TickTimeTracker _tickTimeTracker;
+    private readonly NetworkCollector _networkCollector = new();
     private readonly ConcurrentDictionary<int, long> _playerConnectTimes = new();
 
-    public StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory, TickTimeTracker tickTimeTracker)
+    public StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory)
     {
         _plugin = plugin;
         _config = config;
         _gameDirectory = gameDirectory;
-        _tickTimeTracker = tickTimeTracker;
+        _tickTimeTracker = new TickTimeTracker();
+        _tickTimeTracker.Register(plugin);
     }
 
     /// <summary>
@@ -79,7 +80,10 @@ public sealed class StatsCollector
         };
     }
 
-    public void ResetNetworkUsage() => _networkCollector.Reset();
+    public void Reset() {
+        _tickTimeTracker.StartCollection();
+        _networkCollector.Reset();
+    }
 
     /// <summary>
     /// Gathers data for periodic REPORT message. Must be called on main game thread.
