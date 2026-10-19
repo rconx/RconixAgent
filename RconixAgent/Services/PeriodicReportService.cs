@@ -12,7 +12,7 @@ namespace RconixAgent.Services;
 
 /// <summary>
 /// Service that periodically collects server stats and sends REPORT messages to the WebSocket server.
-/// Reporting starts with an immediate REPORT once the agent registers with the server and stops on disconnect.
+/// The first REPORT is sent one configured interval after registration; reporting stops on disconnect.
 /// </summary>
 public sealed class PeriodicReportService : IDisposable
 {
@@ -69,7 +69,6 @@ public sealed class PeriodicReportService : IDisposable
 
         StopTimer();
         _statsCollector.Reset();
-        SendReport();
 
         // Timer callbacks run on the main game thread, so stats can be collected synchronously
         _timer = _plugin.AddTimer(_config.ReportIntervalSeconds, SendReport, TimerFlags.REPEAT);
@@ -79,7 +78,7 @@ public sealed class PeriodicReportService : IDisposable
     {
         _timer?.Kill();
         _timer = null;
-        _tickTimeTracker.StopCollection();
+        _statsCollector.StopCollection();
     }
 
     private void SendReport()

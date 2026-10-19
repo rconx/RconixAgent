@@ -99,6 +99,25 @@ public class NetworkCollectorTests
         Assert.Equal(8_000_000_000, network.GetProperty("out_bytes").GetInt64());
     }
 
+    [Fact]
+    public void RegistrationPrimesBaselineBeforeFirstDelayedReportAndReconnect()
+    {
+        NetworkInfo sample = Counters(1_000_000, 2_000_000);
+        NetworkCollector network = new(() => new Dictionary<string, NetworkInfo> { ["eth0"] = sample });
+        TickTimeTracker ticks = new();
+        StatsCollector stats = new(null!, new Config.AgentConfig(), "", ticks, network);
+
+        stats.Reset();
+        sample = Counters(1_000_100, 2_000_200);
+        AssertBytes(network.Collect(), 100, 200);
+
+        stats.StopCollection();
+        sample = Counters(5_000_000, 6_000_000);
+        stats.Reset();
+        sample = Counters(5_000_050, 6_000_080);
+        AssertBytes(network.Collect(), 50, 80);
+    }
+
     private static NetworkInfo Counters(long incoming, long outgoing) => new() { InBytes = incoming, OutBytes = outgoing };
 
     private static void AssertBytes(NetworkInfo? actual, long incoming, long outgoing)

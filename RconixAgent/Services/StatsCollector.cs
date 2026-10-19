@@ -26,16 +26,23 @@ public sealed class StatsCollector
     private readonly AgentConfig _config;
     private readonly string _gameDirectory;
     private readonly TickTimeTracker _tickTimeTracker;
-    private readonly NetworkCollector _networkCollector = new();
+    private readonly NetworkCollector _networkCollector;
     private readonly ConcurrentDictionary<int, long> _playerConnectTimes = new();
 
     public StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory)
+        : this(plugin, config, gameDirectory, new TickTimeTracker(), new NetworkCollector())
+    {
+        _tickTimeTracker.Register(plugin);
+    }
+
+    internal StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory,
+        TickTimeTracker tickTimeTracker, NetworkCollector networkCollector)
     {
         _plugin = plugin;
         _config = config;
         _gameDirectory = gameDirectory;
-        _tickTimeTracker = new TickTimeTracker();
-        _tickTimeTracker.Register(plugin);
+        _tickTimeTracker = tickTimeTracker;
+        _networkCollector = networkCollector;
     }
 
     /// <summary>
@@ -80,8 +87,23 @@ public sealed class StatsCollector
         };
     }
 
-    public void Reset() {
+    /// <summary>
+    /// Starts a fresh registered reporting session and samples the network baseline.
+    /// Must be called on the main game thread before scheduling the first report.
+    /// </summary>
+    public void Reset()
+    {
         _tickTimeTracker.StartCollection();
+        _networkCollector.Reset();
+        _networkCollector.Collect();
+    }
+
+    /// <summary>
+    /// Stops the reporting session and discards its samples and network baseline.
+    /// </summary>
+    public void StopCollection()
+    {
+        _tickTimeTracker.StopCollection();
         _networkCollector.Reset();
     }
 

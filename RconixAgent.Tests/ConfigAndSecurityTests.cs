@@ -50,7 +50,7 @@ public class ConfigAndSecurityTests
             File.WriteAllText(steamInfPath, "ClientVersion=2000282\nServerVersion=2000282\nPatchVersion=1.40.4.1\nProductName=cs2\nappID=730\n");
 
             var config = new AgentConfig();
-            var collector = new StatsCollector(null!, config, tempDir, new TickTimeTracker());
+            var collector = new StatsCollector(null!, config, tempDir, new TickTimeTracker(), new NetworkCollector());
 
             string version = collector.GetCounterStrikeVersion();
             Assert.Equal("1.40.4.1", version);
