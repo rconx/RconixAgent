@@ -71,29 +71,30 @@ public static class SystemMetrics
         }
     }
 
-    public static long? GetTotalMemory()
+    private static long GetTotalMemory()
     {
         try
         {
             long totalMemory = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
-            return totalMemory > 0 ? totalMemory : null;
+            return Math.Max(totalMemory, 0);
         }
         catch
         {
-            return null;
+            return 0;
         }
     }
 
     /// <summary>
     /// Returns current working set, private memory, and GC memory.
     /// </summary>
-    public static MemoryInfo GetMemoryUsage()
+    public static MemoryInfo GetMemoryInfo()
     {
         try
         {
             CurrentProcess.Refresh();
             return new MemoryInfo
             {
+                TotalMemory = GetTotalMemory(),
                 WorkingSetBytes = CurrentProcess.WorkingSet64,
                 PrivateBytes = CurrentProcess.PrivateMemorySize64,
                 GcTotalBytes = GC.GetTotalMemory(false)

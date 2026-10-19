@@ -72,8 +72,7 @@ public sealed class StatsCollector
             SendConsoleLogs = _config.SendConsoleLogs,
             AllowRemoteExec = _config.AllowRemoteExec,
             CpuUsage = SystemMetrics.GetCpuUsage(),
-            MemoryUsage = SystemMetrics.GetMemoryUsage(),
-            TotalMemory = SystemMetrics.GetTotalMemory(),
+            MemoryInfo = SystemMetrics.GetMemoryInfo(),
             Players = GetPlayersList(),
             Plugins = GetInstalledPlugins()
         };
@@ -87,8 +86,7 @@ public sealed class StatsCollector
         return new ReportPayload
         {
             CpuUsage = SystemMetrics.GetCpuUsage(),
-            MemoryUsage = SystemMetrics.GetMemoryUsage(),
-            TotalMemory = SystemMetrics.GetTotalMemory(),
+            MemoryInfo = SystemMetrics.GetMemoryInfo(),
             MaxPlayersLimit = GetMaxPlayers(),
             Map = GetCurrentMap(),
             TickTime = _tickTimeTracker.GetAndReset(),
