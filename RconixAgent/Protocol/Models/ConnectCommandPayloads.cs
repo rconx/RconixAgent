@@ -44,8 +44,8 @@ public sealed class ConnectPayload
     [JsonPropertyName("cpu_usage")]
     public double CpuUsage { get; set; }
 
-    [JsonPropertyName("memory_usage")]
-    public MemoryInfo MemoryUsage { get; set; } = new();
+    [JsonPropertyName("memory_info")]
+    public MemoryInfo MemoryInfo { get; set; } = new();
 
     [JsonPropertyName("players")]
     public IReadOnlyList<PlayerInfo> Players { get; set; } = [];

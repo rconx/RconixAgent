@@ -1,6 +1,8 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Text;
+using System.Text.Json;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
 using Xunit;
@@ -9,6 +11,24 @@ namespace RconixAgent.Tests;
 
 public class ProtocolTests
 {
+    [Fact]
+    public void ReportSerializesTotalMemoryInBytes()
+    {
+        ReportPayload payload = new()
+        {
+            MemoryInfo = new MemoryInfo { TotalMemory = 8589934592 },
+            Players = [],
+            Plugins = []
+        };
+        AgentMessage message = AgentMessage.CreateJson(1, MessageType.Report, payload);
+
+        Assert.Contains("\"total_memory\":8589934592", Encoding.UTF8.GetString(message.Payload), StringComparison.Ordinal);
+        using JsonDocument json = JsonDocument.Parse(message.Payload);
+        Assert.False(json.RootElement.TryGetProperty("total_memory", out _));
+        Assert.Equal(8589934592, json.RootElement.GetProperty("memory_info").GetProperty("total_memory").GetInt64());
+        Assert.Equal(payload.MemoryInfo.TotalMemory, message.GetPayloadAsJson<ReportPayload>()!.MemoryInfo.TotalMemory);
+    }
+
     [Fact]
     public void Test_Header_Layout_And_Endianness()
     {
@@ -83,8 +103,8 @@ public class ProtocolTests
             ServerIp = "127.0.0.1",
             Port = 27015,
             CpuUsage = 15.5,
-            MemoryUsage = new MemoryInfo { WorkingSetBytes = 104857600 },
-            Players = new()
+            MemoryInfo = new MemoryInfo { WorkingSetBytes = 104857600, TotalMemory = 8L * 1024 * 1024 * 1024 },
+            Players = new List<PlayerInfo>()
             {
                 new PlayerInfo
                 {
@@ -97,12 +117,15 @@ public class ProtocolTests
                     Team = PlayerTeam.CT
                 }
             },
-            Plugins = new()
+            Plugins = new List<PluginInfo>()
             {
                 new PluginInfo
                 {
                     Name = "RconixAgent",
-                    Version = "1.0.0"
+                    Version = "1.0.0",
+                    Author = "Rconix",
+                    Description = "Agent",
+                    Path = "plugins/RconixAgent"
                 }
             }
         };
@@ -113,11 +136,15 @@ public class ProtocolTests
         Assert.Equal(messageId, deserialized.MessageId);
         Assert.Equal(MessageType.Connect, deserialized.Type);
 
+        using JsonDocument json = JsonDocument.Parse(deserialized.Payload);
+        Assert.False(json.RootElement.TryGetProperty("total_memory", out _));
+        Assert.Equal(8589934592, json.RootElement.GetProperty("memory_info").GetProperty("total_memory").GetInt64());
         var restoredPayload = deserialized.GetPayloadAsJson<ConnectPayload>();
         Assert.NotNull(restoredPayload);
         Assert.Equal("secret-token-123", restoredPayload.AuthToken);
         Assert.Equal("2.0.0-dev+1313", restoredPayload.MetamodVersion);
         Assert.Equal("de_mirage", restoredPayload.Map);
+        Assert.Equal(8L * 1024 * 1024 * 1024, restoredPayload.MemoryInfo.TotalMemory);
         Assert.Single(restoredPayload.Players);
         Assert.Equal("PlayerOne", restoredPayload.Players[0].Nickname);
         Assert.Equal(PlayerTeam.CT, restoredPayload.Players[0].Team);

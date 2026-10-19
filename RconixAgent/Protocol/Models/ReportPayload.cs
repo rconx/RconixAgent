@@ -8,8 +8,8 @@ public sealed class ReportPayload
     [JsonPropertyName("cpu_usage")]
     public double CpuUsage { get; set; }
 
-    [JsonPropertyName("memory_usage")]
-    public MemoryInfo MemoryUsage { get; set; } = new();
+    [JsonPropertyName("memory_info")]
+    public MemoryInfo MemoryInfo { get; set; } = new();
 
     [JsonPropertyName("max_players_limit")]
     public int MaxPlayersLimit { get; set; }
