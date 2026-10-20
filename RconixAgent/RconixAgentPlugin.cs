@@ -34,9 +34,7 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
 
         // Initialize Services
         string gameDirectory = ResolveGameDirectory();
-        TickTimeTracker tickTimeTracker = new TickTimeTracker();
-        tickTimeTracker.Register(this);
-        StatsCollector statsCollector = new StatsCollector(this, Config, gameDirectory, tickTimeTracker);
+        StatsCollector statsCollector = new StatsCollector(this, Config, gameDirectory);
 
         // Initialize WebSocket Client; the CONNECT payload requires the main game thread, so it is gathered on the next frame
         _wsClient = new AgentWebSocketClient(Config, () => GatherOnNextFrame(statsCollector.GetConnectPayload), Logger);
@@ -56,7 +54,7 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         new PlayerEventHandler(this, statsCollector, _wsClient).Register();
 
         // Start Periodic Reporting if configured; subscribes to connection events, so it must precede the client start
-        _periodicReportService = new PeriodicReportService(this, Config, statsCollector, tickTimeTracker, _wsClient, Logger);
+        _periodicReportService = new PeriodicReportService(this, Config, statsCollector, _wsClient, Logger);
         _periodicReportService.Start();
 
         // Start WebSocket Client Connection; on server startup the game globals (map, max players, players, convars)

@@ -20,6 +20,9 @@ public sealed class ReportPayload
     [JsonPropertyName("tick_stats")]
     public TickStatsInfo? TickStats { get; set; }
 
+    [JsonPropertyName("network")]
+    public NetworkInfo? Network { get; set; }
+
     [JsonPropertyName("players")]
     public required IReadOnlyList<PlayerInfo> Players { get; set; }
 

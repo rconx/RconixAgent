@@ -12,14 +12,13 @@ namespace RconixAgent.Services;
 
 /// <summary>
 /// Service that periodically collects server stats and sends REPORT messages to the WebSocket server.
-/// Reporting starts with an immediate REPORT once the agent registers with the server and stops on disconnect.
+/// The first REPORT is sent one configured interval after registration; reporting stops on disconnect.
 /// </summary>
 public sealed class PeriodicReportService : IDisposable
 {
     private readonly BasePlugin _plugin;
     private readonly AgentConfig _config;
     private readonly StatsCollector _statsCollector;
-    private readonly TickTimeTracker _tickTimeTracker;
     private readonly AgentWebSocketClient _wsClient;
     private readonly ILogger _logger;
 
@@ -30,14 +29,12 @@ public sealed class PeriodicReportService : IDisposable
         BasePlugin plugin,
         AgentConfig config,
         StatsCollector statsCollector,
-        TickTimeTracker tickTimeTracker,
         AgentWebSocketClient wsClient,
         ILogger logger)
     {
         _plugin = plugin;
         _config = config;
         _statsCollector = statsCollector;
-        _tickTimeTracker = tickTimeTracker;
         _wsClient = wsClient;
         _logger = logger;
     }
@@ -71,9 +68,7 @@ public sealed class PeriodicReportService : IDisposable
         }
 
         StopTimer();
-        // The immediate report must not include ticks from startup or an earlier connection.
-        _tickTimeTracker.StartCollection();
-        SendReport();
+        _statsCollector.Reset();
 
         // Timer callbacks run on the main game thread, so stats can be collected synchronously
         _timer = _plugin.AddTimer(_config.ReportIntervalSeconds, SendReport, TimerFlags.REPEAT);
@@ -83,7 +78,7 @@ public sealed class PeriodicReportService : IDisposable
     {
         _timer?.Kill();
         _timer = null;
-        _tickTimeTracker.StopCollection();
+        _statsCollector.StopCollection();
     }
 
     private void SendReport()
