@@ -12,21 +12,22 @@ namespace RconixAgent.Tests;
 public sealed class ConsoleLogServiceTests
 {
     [Fact]
-    public void StartsOnlyOnAValidCommandAndExpiresThirtySecondsAfterTheLastRenewal()
+    public void UsesTheRequestedDurationAndIgnoresNonPositiveDurations()
     {
         ManualTime time = new();
         using AgentWebSocketClient client = new(new AgentConfig(), () => System.Threading.Tasks.Task.FromResult(new ConnectPayload { AuthToken = "test", AgentVersion = "test" }), NullLogger.Instance);
         using ConsoleLogService logs = new(client, NullLogger.Instance, time);
         MessageDispatcher dispatcher = new(null!, null!, NullLogger.Instance, logs);
         Assert.False(logs.IsStreaming);
-        dispatcher.Dispatch(AgentMessage.CreateJson(-1, MessageType.SendConsoleLogs, new { duration = 30 }));
+        dispatcher.Dispatch(AgentMessage.CreateJson(-1, MessageType.SendConsoleLogs, new { duration = 45 }));
         Assert.True(logs.IsStreaming);
         time.Now += 15;
-        dispatcher.Dispatch(AgentMessage.CreateJson(-2, MessageType.SendConsoleLogs, new { duration = 30 }));
+        dispatcher.Dispatch(AgentMessage.CreateJson(-2, MessageType.SendConsoleLogs, new { duration = 60 }));
         time.Now += 16;
         Assert.True(logs.IsStreaming);
-        dispatcher.Dispatch(AgentMessage.CreateJson(-3, MessageType.SendConsoleLogs, new { duration = 3000 }));
-        time.Now += 14;
+        dispatcher.Dispatch(AgentMessage.CreateJson(-3, MessageType.SendConsoleLogs, new { duration = 0 }));
+        dispatcher.Dispatch(AgentMessage.CreateJson(-4, MessageType.SendConsoleLogs, new { duration = -1 }));
+        time.Now += 44;
         Assert.False(logs.IsStreaming);
     }
 

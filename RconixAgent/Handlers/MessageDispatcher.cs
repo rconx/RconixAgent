@@ -36,7 +36,7 @@ public sealed class MessageDispatcher
         {
             case MessageType.SendConsoleLogs:
                 SendConsoleLogsRequest? request = message.GetPayloadAsJsonSafe<SendConsoleLogsRequest>();
-                if (request?.Duration == 30)
+                if (request != null)
                 {
                     _consoleLogService?.RequestStreaming(request.Duration);
                 }

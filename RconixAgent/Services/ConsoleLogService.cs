@@ -44,7 +44,7 @@ public sealed class ConsoleLogService : IDisposable
 
     public void RequestStreaming(int duration)
     {
-        if (duration != 30)
+        if (duration <= 0)
         {
             return;
         }
