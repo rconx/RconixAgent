@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using Microsoft.Extensions.Logging;
@@ -23,6 +24,8 @@ public sealed class PeriodicReportService : IDisposable
     private readonly ElapsedReportTimer _timer;
     private int _connectionVersion;
     private int _reportingVersion;
+    private Task _backgroundWork = Task.CompletedTask;
+    private CancellationTokenSource? _sessionCancellation;
     private volatile bool _isDisposed;
 
     public PeriodicReportService(
@@ -82,6 +85,25 @@ public sealed class PeriodicReportService : IDisposable
         StopTimer();
         _statsCollector.Reset();
         _reportingVersion = Volatile.Read(ref _connectionVersion);
+        int version = _reportingVersion;
+        _sessionCancellation = new CancellationTokenSource();
+        Task previousWork = _backgroundWork;
+        _backgroundWork = Task.Run(async () =>
+        {
+            // Serialize network baselines and samples, including across reconnects.
+            try
+            {
+                await previousWork.ConfigureAwait(false);
+                if (IsCurrentSession(version))
+                {
+                    _statsCollector.ResetSystemCollection();
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to initialize system reporting baseline");
+            }
+        }, CancellationToken.None);
 
         // Elapsed time keeps advancing in hibernation; collection still runs on the game thread.
         _timer.Start();
@@ -90,8 +112,14 @@ public sealed class PeriodicReportService : IDisposable
     private void StopTimer()
     {
         _timer.Stop();
+        _sessionCancellation?.Cancel();
+        _sessionCancellation?.Dispose();
+        _sessionCancellation = null;
         _statsCollector.StopCollection();
     }
+
+    private bool IsCurrentSession(int version) =>
+        !_isDisposed && _wsClient.IsRegistered && version == Volatile.Read(ref _connectionVersion);
 
     private void SendReport()
     {
@@ -100,10 +128,42 @@ public sealed class PeriodicReportService : IDisposable
             return;
         }
 
+        if (!_backgroundWork.IsCompleted)
+        {
+            _logger.LogWarning("Skipping report because the previous system sample or send is still running.");
+            return;
+        }
+
         try
         {
+            // Copy engine-owned data only. Never pass native entities to the background worker.
             ReportPayload payload = _statsCollector.GetReportPayload();
-            _wsClient.Send(MessageType.Report, payload);
+            int version = _reportingVersion;
+            CancellationToken token = _sessionCancellation!.Token;
+            _backgroundWork = Task.Run(async () =>
+            {
+                try
+                {
+                    if (!IsCurrentSession(version))
+                    {
+                        return;
+                    }
+
+                    _statsCollector.CompleteReportPayload(payload);
+                    if (IsCurrentSession(version))
+                    {
+                        await _wsClient.SendAsync(MessageType.Report, payload, token).ConfigureAwait(false);
+                    }
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    // A disconnected or unloaded session must not finish sending its report.
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Failed to complete periodic report");
+                }
+            }, CancellationToken.None);
         }
         catch (Exception ex)
         {

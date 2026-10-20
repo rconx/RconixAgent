@@ -27,12 +27,14 @@ public sealed class StatsCollector
     private readonly string _gameDirectory;
     private readonly TickTimeTracker _tickTimeTracker;
     private readonly NetworkCollector _networkCollector;
+    private bool? _isHibernating;
     private readonly ConcurrentDictionary<int, long> _playerConnectTimes = new();
 
     public StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory)
         : this(plugin, config, gameDirectory, new TickTimeTracker(), new NetworkCollector())
     {
         _tickTimeTracker.Register(plugin);
+        plugin.RegisterListener<Listeners.OnServerHibernationUpdate>(OnHibernationUpdate);
     }
 
     internal StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory,
@@ -62,7 +64,7 @@ public sealed class StatsCollector
     }
 
     /// <summary>
-    /// Gathers all data required for the initial CONNECTION message. Must be called on main game thread.
+    /// Gathers game-thread data for the initial CONNECTION message. Must be called on main game thread.
     /// </summary>
     public ConnectPayload GetConnectPayload()
     {
@@ -70,7 +72,6 @@ public sealed class StatsCollector
         {
             AuthToken = _config.AuthToken,
             AgentVersion = _plugin.ModuleVersion,
-            CounterStrikeVersion = GetCounterStrikeVersion(),
             CounterStrikeSharpVersion = GetCounterStrikeSharpVersion(),
             MetamodVersion = GetMetamodVersion(),
             MaxPlayersLimit = GetMaxPlayers(),
@@ -80,49 +81,75 @@ public sealed class StatsCollector
             Port = GetServerPort(),
             SendConsoleLogs = _config.SendConsoleLogs,
             AllowRemoteExec = _config.AllowRemoteExec,
-            CpuUsage = SystemMetrics.GetCpuUsage(),
-            MemoryInfo = SystemMetrics.GetMemoryInfo(),
             Players = GetPlayersList(),
             Plugins = GetInstalledPlugins()
         };
     }
 
     /// <summary>
-    /// Starts a fresh registered reporting session and samples the network baseline.
+    /// Starts a fresh registered game-state reporting session.
     /// Must be called on the main game thread before scheduling the first report.
     /// </summary>
     public void Reset()
     {
         _tickTimeTracker.StartCollection();
-        _networkCollector.Reset();
-        _networkCollector.Collect();
     }
 
     /// <summary>
-    /// Stops the reporting session and discards its samples and network baseline.
+    /// Stops game-state collection and discards its samples.
     /// </summary>
     public void StopCollection()
     {
         _tickTimeTracker.StopCollection();
-        _networkCollector.Reset();
     }
 
     /// <summary>
-    /// Gathers data for periodic REPORT message. Must be called on main game thread.
+    /// Gathers game-thread data for a periodic REPORT message. Must be called on main game thread.
     /// </summary>
     public ReportPayload GetReportPayload()
     {
         return new ReportPayload
         {
-            CpuUsage = SystemMetrics.GetCpuUsage(),
-            MemoryInfo = SystemMetrics.GetMemoryInfo(),
             MaxPlayersLimit = GetMaxPlayers(),
             Map = GetCurrentMap(),
             TickStats = _tickTimeTracker.GetAndReset(),
-            Network = _networkCollector.Collect(),
+            IsHibernating = _isHibernating,
             Players = GetPlayersList(),
             Plugins = GetInstalledPlugins()
         };
+    }
+
+    // Called on the game thread by the engine; do not infer hibernation from player count.
+    internal void OnHibernationUpdate(bool isHibernating) => _isHibernating = isHibernating;
+
+    /// <summary>
+    /// Primes the network baseline on a background worker before the first report.
+    /// Must be serialized with CompleteReportPayload.
+    /// </summary>
+    public void ResetSystemCollection()
+    {
+        _networkCollector.Reset();
+        _networkCollector.Collect();
+    }
+
+    /// <summary>
+    /// Adds system metrics to a detached game snapshot on a background worker.
+    /// </summary>
+    public void CompleteReportPayload(ReportPayload payload)
+    {
+        payload.CpuUsage = SystemMetrics.GetCpuUsage();
+        payload.MemoryInfo = SystemMetrics.GetMemoryInfo();
+        payload.Network = _networkCollector.Collect();
+    }
+
+    /// <summary>
+    /// Adds process metrics and file-based version information off the game thread.
+    /// </summary>
+    public void CompleteConnectPayload(ConnectPayload payload)
+    {
+        payload.CounterStrikeVersion = GetCounterStrikeVersion();
+        payload.CpuUsage = SystemMetrics.GetCpuUsage();
+        payload.MemoryInfo = SystemMetrics.GetMemoryInfo();
     }
 
     public static string? GetCurrentMap()

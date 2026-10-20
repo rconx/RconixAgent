@@ -15,6 +15,7 @@ internal sealed class ElapsedReportTimer : IDisposable
     private readonly TimeProvider _timeProvider;
     private ITimer? _timer;
     private int _generation;
+    private long _startedAt;
     private bool _isDisposed;
 
     public ElapsedReportTimer(TimeSpan interval, Action<Action> dispatch, Action report,
@@ -35,6 +36,7 @@ internal sealed class ElapsedReportTimer : IDisposable
 
         Stop();
         int generation = _generation;
+        _startedAt = _timeProvider.GetTimestamp();
         // One shot: do not accumulate callbacks if a world update is delayed.
         _timer = _timeProvider.CreateTimer(_ => _dispatch(() => Report(generation)), null,
             Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -63,7 +65,11 @@ internal sealed class ElapsedReportTimer : IDisposable
         {
             if (!_isDisposed && generation == _generation)
             {
-                _timer?.Change(_interval, Timeout.InfiniteTimeSpan);
+                TimeSpan elapsed = _timeProvider.GetElapsedTime(_startedAt);
+                // Keep the original cadence; skip missed slots instead of sending a burst.
+                double intervals = Math.Floor(elapsed.TotalSeconds / _interval.TotalSeconds) + 1;
+                TimeSpan nextDue = TimeSpan.FromSeconds(intervals * _interval.TotalSeconds);
+                _timer?.Change(nextDue - elapsed, Timeout.InfiniteTimeSpan);
             }
         }
     }

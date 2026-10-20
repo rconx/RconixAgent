@@ -108,12 +108,14 @@ public class NetworkCollectorTests
         StatsCollector stats = new(null!, new Config.AgentConfig(), "", ticks, network);
 
         stats.Reset();
+        stats.ResetSystemCollection();
         sample = Counters(1_000_100, 2_000_200);
         AssertBytes(network.Collect(), 100, 200);
 
         stats.StopCollection();
         sample = Counters(5_000_000, 6_000_000);
         stats.Reset();
+        stats.ResetSystemCollection();
         sample = Counters(5_000_050, 6_000_080);
         AssertBytes(network.Collect(), 50, 80);
     }

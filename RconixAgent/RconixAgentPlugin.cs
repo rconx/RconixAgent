@@ -37,7 +37,12 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         StatsCollector statsCollector = new StatsCollector(this, Config, gameDirectory);
 
         // Initialize WebSocket Client; the CONNECT payload requires the main game thread, so it is gathered on the next world update (including during hibernation)
-        _wsClient = new AgentWebSocketClient(Config, () => GatherOnNextWorldUpdate(statsCollector.GetConnectPayload), Logger);
+        _wsClient = new AgentWebSocketClient(Config, async () =>
+        {
+            Protocol.Models.ConnectPayload payload = await GatherOnNextWorldUpdate(statsCollector.GetConnectPayload).ConfigureAwait(false);
+            statsCollector.CompleteConnectPayload(payload);
+            return payload;
+        }, Logger);
         MessageDispatcher messageDispatcher = new MessageDispatcher(
             new ExecCommandHandler(this, Config, _wsClient),
             new FileCommandHandler(this, Config, _wsClient, gameDirectory),
