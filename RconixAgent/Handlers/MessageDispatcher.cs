@@ -1,6 +1,8 @@
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Protocol;
+using RconixAgent.Protocol.Models;
+using RconixAgent.Services;
 
 namespace RconixAgent.Handlers;
 
@@ -12,15 +14,17 @@ public sealed class MessageDispatcher
     private readonly ExecCommandHandler _execCommandHandler;
     private readonly FileCommandHandler _fileCommandHandler;
     private readonly ILogger _logger;
+    private readonly ConsoleLogService? _consoleLogService;
 
     public MessageDispatcher(
         ExecCommandHandler execCommandHandler,
         FileCommandHandler fileCommandHandler,
-        ILogger logger)
+        ILogger logger, ConsoleLogService? consoleLogService = null)
     {
         _execCommandHandler = execCommandHandler;
         _fileCommandHandler = fileCommandHandler;
         _logger = logger;
+        _consoleLogService = consoleLogService;
     }
 
     public void Dispatch(AgentMessage message)
@@ -30,6 +34,13 @@ public sealed class MessageDispatcher
 
         switch (message.Type)
         {
+            case MessageType.SendConsoleLogs:
+                SendConsoleLogsRequest? request = message.GetPayloadAsJsonSafe<SendConsoleLogsRequest>();
+                if (request?.Duration == 30)
+                {
+                    _consoleLogService?.RequestStreaming(request.Duration);
+                }
+                break;
             case MessageType.Report:
                 _logger.LogDebug("Received REPORT response from server: {Body}", message.GetPayloadAsString());
                 break;

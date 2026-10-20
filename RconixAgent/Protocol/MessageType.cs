@@ -14,5 +14,6 @@ public enum MessageType : byte
     ExecCommand = 6,
     ListFiles = 7,
     ReadFile = 8,
-    ReadFileError = 9
+    ReadFileError = 9,
+    SendConsoleLogs = 10
 }

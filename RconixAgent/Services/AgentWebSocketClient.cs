@@ -231,6 +231,13 @@ public sealed class AgentWebSocketClient : IDisposable
         }
     }
 
+    public ValueTask SendBinaryAsync(MessageType type, byte[] payload, CancellationToken cancellationToken = default)
+    {
+        return _isRegistered
+            ? SendAsync(new AgentMessage(NextMessageId(), type, payload), cancellationToken)
+            : ValueTask.CompletedTask;
+    }
+
     /// <summary>
     /// Sends an agent-initiated message with a JSON payload and a newly generated message ID.
     /// The message is dropped if the agent is not registered with the server yet.

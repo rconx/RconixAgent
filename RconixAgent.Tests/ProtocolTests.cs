@@ -12,6 +12,16 @@ namespace RconixAgent.Tests;
 public class ProtocolTests
 {
     [Fact]
+    public void ConsoleLogsEncodeUnsignedEpochSecondsAndUtf8WithoutJson()
+    {
+        byte[] bytes = RconixAgent.Services.ConsoleLogService.EncodeLog("é\n", 4_026_531_840);
+        Assert.Equal(Convert.FromHexString("F0000000C3A90A"), bytes);
+        AgentMessage message = new(1, MessageType.ConsoleLog, bytes);
+        Assert.Equal(bytes, AgentMessage.FromBytes(message.ToBytes()).Payload);
+        Assert.Equal(MessageType.SendConsoleLogs, (MessageType)10);
+    }
+
+    [Fact]
     public void ReportSerializesTotalMemoryInBytes()
     {
         ReportPayload payload = new()

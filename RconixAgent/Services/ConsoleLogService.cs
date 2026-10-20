@@ -1,12 +1,12 @@
 using System;
 using System.IO;
+using System.Buffers.Binary;
 using System.Text;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Protocol;
-using RconixAgent.Protocol.Models;
 
 namespace RconixAgent.Services;
 
@@ -18,19 +18,59 @@ public sealed class ConsoleLogService : IDisposable
     private readonly AgentWebSocketClient _wsClient;
     private readonly ILogger _pluginLogger;
 
-    private readonly Channel<ConsoleLogPayload> _logChannel = Channel.CreateBounded<ConsoleLogPayload>(new BoundedChannelOptions(2000)
+    private readonly Channel<byte[]> _logChannel = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(2000)
     {
         FullMode = BoundedChannelFullMode.DropOldest
     });
 
     private readonly CancellationTokenSource _cts = new();
+    private readonly TimeProvider _timeProvider;
+    private long _sendUntil;
     private TextWriter? _originalConsoleOut;
     private ConsoleLogCaptureWriter? _captureWriter;
 
     public ConsoleLogService(AgentWebSocketClient wsClient, ILogger pluginLogger)
+        : this(wsClient, pluginLogger, TimeProvider.System)
+    {
+    }
+
+    internal ConsoleLogService(AgentWebSocketClient wsClient, ILogger pluginLogger, TimeProvider timeProvider)
     {
         _wsClient = wsClient;
         _pluginLogger = pluginLogger;
+        _timeProvider = timeProvider;
+        _wsClient.Disconnected += OnDisconnected;
+    }
+
+    public void RequestStreaming(int duration)
+    {
+        if (duration != 30)
+        {
+            return;
+        }
+        Interlocked.Exchange(ref _sendUntil, _timeProvider.GetTimestamp() + duration * _timeProvider.TimestampFrequency);
+    }
+
+    internal bool IsStreaming
+    {
+        get
+        {
+            long until = Interlocked.Read(ref _sendUntil);
+            return until != 0 && _timeProvider.GetTimestamp() - until < 0;
+        }
+    }
+
+    private void OnDisconnected(object? sender, EventArgs args)
+    {
+        Interlocked.Exchange(ref _sendUntil, 0);
+    }
+
+    internal static byte[] EncodeLog(string message, long timestampSeconds)
+    {
+        byte[] bytes = new byte[4 + Encoding.UTF8.GetByteCount(message)];
+        BinaryPrimitives.WriteUInt32BigEndian(bytes, checked((uint)timestampSeconds));
+        Encoding.UTF8.GetBytes(message, bytes.AsSpan(4));
+        return bytes;
     }
 
     public void Start()
@@ -53,7 +93,7 @@ public sealed class ConsoleLogService : IDisposable
 
     public void EnqueueLog(string message, string level = "INFO")
     {
-        if (string.IsNullOrWhiteSpace(message))
+        if (!IsStreaming || string.IsNullOrWhiteSpace(message))
         {
             return;
         }
@@ -66,30 +106,26 @@ public sealed class ConsoleLogService : IDisposable
             return;
         }
 
-        ConsoleLogPayload payload = new ConsoleLogPayload
-        {
-            Message = message.TrimEnd(),
-            Level = level,
-            Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
-        };
-
-        _logChannel.Writer.TryWrite(payload);
+        _logChannel.Writer.TryWrite(EncodeLog(message.TrimEnd(), _timeProvider.GetUtcNow().ToUnixTimeSeconds()));
     }
 
     private async Task ProcessLogsAsync()
     {
-        ChannelReader<ConsoleLogPayload> reader = _logChannel.Reader;
+        ChannelReader<byte[]> reader = _logChannel.Reader;
         CancellationToken token = _cts.Token;
 
         try
         {
             while (await reader.WaitToReadAsync(token).ConfigureAwait(false))
             {
-                while (reader.TryRead(out ConsoleLogPayload? logItem))
+                while (reader.TryRead(out byte[]? logItem))
                 {
                     try
                     {
-                        await _wsClient.SendAsync(MessageType.ConsoleLog, logItem, token).ConfigureAwait(false);
+                        if (IsStreaming)
+                        {
+                            await _wsClient.SendBinaryAsync(MessageType.ConsoleLog, logItem, token).ConfigureAwait(false);
+                        }
                     }
                     catch
                     {
@@ -113,6 +149,8 @@ public sealed class ConsoleLogService : IDisposable
 
     public void Dispose()
     {
+        _wsClient.Disconnected -= OnDisconnected;
+        Interlocked.Exchange(ref _sendUntil, 0);
         _cts.Cancel();
 
         // Restore Console.Out
