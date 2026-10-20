@@ -57,7 +57,7 @@ public sealed class ConnectPayload
 public sealed class ConnectResponse
 {
     [JsonPropertyName("error_type")]
-    public ConnectErrorType ErrorType { get; set; } = ConnectErrorType.Generic;
+    public ConnectErrorType? ErrorType { get; set; }
 
     [JsonPropertyName("redirect_url")]
     public string? RedirectUrl { get; set; }
