@@ -59,8 +59,8 @@ public class ProtocolTests
     {
         // "For the messages, that are sent from the server, negative ID will be used."
         short serverId = -105;
-        byte typeCode = (byte)MessageType.ExecCommand;
-        byte[] rawPayload = Encoding.UTF8.GetBytes("{\"command\":\"changelevel de_dust2\"}");
+        byte typeCode = (byte)MessageType.ListFiles;
+        byte[] rawPayload = Encoding.UTF8.GetBytes("{\"path\":\"csgo/cfg\"}");
 
         var serverMsg = new AgentMessage(serverId, typeCode, rawPayload);
         byte[] bytes = serverMsg.ToBytes();
@@ -68,7 +68,7 @@ public class ProtocolTests
         var deserialized = AgentMessage.FromBytes(bytes);
         Assert.Equal(serverId, deserialized.MessageId);
         Assert.True(deserialized.MessageId < 0);
-        Assert.Equal(MessageType.ExecCommand, deserialized.Type);
+        Assert.Equal(MessageType.ListFiles, deserialized.Type);
     }
 
     [Fact]
@@ -137,6 +137,8 @@ public class ProtocolTests
         Assert.Equal(MessageType.Connect, deserialized.Type);
 
         using JsonDocument json = JsonDocument.Parse(deserialized.Payload);
+        Assert.False(json.RootElement.TryGetProperty("send_console_logs", out _));
+        Assert.False(json.RootElement.TryGetProperty("allow_remote_exec", out _));
         Assert.False(json.RootElement.TryGetProperty("total_memory", out _));
         Assert.Equal(8589934592, json.RootElement.GetProperty("memory_info").GetProperty("total_memory").GetInt64());
         var restoredPayload = deserialized.GetPayloadAsJson<ConnectPayload>();

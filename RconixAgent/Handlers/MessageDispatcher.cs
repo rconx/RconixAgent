@@ -1,4 +1,3 @@
-using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Protocol;
 
@@ -9,16 +8,13 @@ namespace RconixAgent.Handlers;
 /// </summary>
 public sealed class MessageDispatcher
 {
-    private readonly ExecCommandHandler _execCommandHandler;
     private readonly FileCommandHandler _fileCommandHandler;
     private readonly ILogger _logger;
 
     public MessageDispatcher(
-        ExecCommandHandler execCommandHandler,
         FileCommandHandler fileCommandHandler,
         ILogger logger)
     {
-        _execCommandHandler = execCommandHandler;
         _fileCommandHandler = fileCommandHandler;
         _logger = logger;
     }
@@ -32,9 +28,6 @@ public sealed class MessageDispatcher
         {
             case MessageType.Report:
                 _logger.LogDebug("Received REPORT response from server: {Body}", message.GetPayloadAsString());
-                break;
-            case MessageType.ExecCommand:
-                _execCommandHandler.HandleExecCommand(message);
                 break;
             case MessageType.ListFiles:
                 _fileCommandHandler.HandleListFiles(message);

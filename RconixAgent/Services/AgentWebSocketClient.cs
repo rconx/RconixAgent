@@ -21,7 +21,7 @@ public sealed class AgentWebSocketClient : IDisposable
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
 
     private readonly AgentConfig _config;
-    private readonly StatsCollector _statsCollector;
+    private readonly Func<CancellationToken, Task<ConnectPayload>> _connectPayloadProvider;
     private readonly ILogger _logger;
 
     private readonly CancellationTokenSource _lifetimeCts = new();
@@ -59,9 +59,17 @@ public sealed class AgentWebSocketClient : IDisposable
         AgentConfig config,
         StatsCollector statsCollector,
         ILogger logger)
+        : this(config, statsCollector.GetConnectPayload, logger)
+    {
+    }
+
+    internal AgentWebSocketClient(
+        AgentConfig config,
+        Func<CancellationToken, Task<ConnectPayload>> connectPayloadProvider,
+        ILogger logger)
     {
         _config = config;
-        _statsCollector = statsCollector;
+        _connectPayloadProvider = connectPayloadProvider;
         _logger = logger;
         _lifetimeToken = _lifetimeCts.Token;
 
@@ -174,7 +182,7 @@ public sealed class AgentWebSocketClient : IDisposable
         try
         {
             // Gathered on every send so that reconnects and retries report the current server state
-            ConnectPayload payload = await _statsCollector.GetConnectPayload(token).ConfigureAwait(false);
+            ConnectPayload payload = await _connectPayloadProvider(token).ConfigureAwait(false);
 
             _logger.LogInformation("Sending CONNECTION message to server...");
             await SendAsync(AgentMessage.CreateJson(NextMessageId(), MessageType.Connect, payload), token).ConfigureAwait(false);

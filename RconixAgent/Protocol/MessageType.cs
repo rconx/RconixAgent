@@ -10,8 +10,7 @@ public enum MessageType : byte
     Report = 2,
     PlayerConnect = 3,
     PlayerDisconnect = 4,
-    ConsoleLog = 5,
-    ExecCommand = 6,
+    // Codes 5 (console logs), 6 (command execution), and 10 (log streaming requests) are retired.
     ListFiles = 7,
     ReadFile = 8,
     ReadFileError = 9
