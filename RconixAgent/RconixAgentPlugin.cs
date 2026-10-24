@@ -38,17 +38,14 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
 
         // Initialize WebSocket Client; the CONNECT payload requires the main game thread, so it is gathered on the next frame
         _wsClient = new AgentWebSocketClient(Config, () => GatherOnNextFrame(statsCollector.GetConnectPayload), Logger);
-        // Initialize and Start Console Log Streaming if enabled
-        if (Config.SendConsoleLogs)
-        {
-            _consoleLogService = new ConsoleLogService(_wsClient, Logger);
-            _consoleLogService.Start();
-        }
+        
+        _consoleLogService = new ConsoleLogService(_wsClient, Logger, Config);
 
         MessageDispatcher messageDispatcher = new MessageDispatcher(
             new ExecCommandHandler(this, Config, _wsClient),
             new FileCommandHandler(this, Config, _wsClient, gameDirectory),
-            Logger, _consoleLogService);
+            new ConsoleLogsHandler(_consoleLogService),
+            Logger);
 
         // Hook Player Connect & Disconnect Events
         new PlayerEventHandler(this, statsCollector, _wsClient).Register();

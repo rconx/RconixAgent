@@ -7,6 +7,7 @@ using System.Threading.Channels;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Protocol;
+using RconixAgent.Config;
 
 namespace RconixAgent.Services;
 
@@ -25,26 +26,46 @@ public sealed class ConsoleLogService : IDisposable
 
     private readonly CancellationTokenSource _cts = new();
     private readonly TimeProvider _timeProvider;
+    private readonly bool _enabled;
+    private readonly TextWriter? _originalConsoleOut;
+    private readonly ConsoleLogCaptureWriter? _captureWriter;
     private long _sendUntil;
-    private TextWriter? _originalConsoleOut;
-    private ConsoleLogCaptureWriter? _captureWriter;
 
-    public ConsoleLogService(AgentWebSocketClient wsClient, ILogger pluginLogger)
-        : this(wsClient, pluginLogger, TimeProvider.System)
+    public ConsoleLogService(AgentWebSocketClient wsClient, ILogger pluginLogger, AgentConfig config)
+        : this(wsClient, pluginLogger, TimeProvider.System, config)
     {
     }
 
-    internal ConsoleLogService(AgentWebSocketClient wsClient, ILogger pluginLogger, TimeProvider timeProvider)
+    internal ConsoleLogService(AgentWebSocketClient wsClient, ILogger pluginLogger, TimeProvider timeProvider, AgentConfig config)
     {
         _wsClient = wsClient;
         _pluginLogger = pluginLogger;
         _timeProvider = timeProvider;
         _wsClient.Disconnected += OnDisconnected;
+        _enabled = config.SendConsoleLogs;
+
+        if (_enabled)
+        {
+            // Hook Console.Out
+            try
+            {
+                _originalConsoleOut = Console.Out;
+                _captureWriter = new ConsoleLogCaptureWriter(_originalConsoleOut, EnqueueLog);
+                Console.SetOut(_captureWriter);
+            }
+            catch (Exception ex)
+            {
+                _pluginLogger.LogWarning(ex, "Failed to hook Console.Out");
+            }
+
+            // Start background flushing task
+            _ = Task.Run(ProcessLogsAsync, _cts.Token);
+        }
     }
 
     public void RequestStreaming(int duration)
     {
-        if (duration <= 0)
+        if (!_enabled || duration <= 0)
         {
             return;
         }
@@ -71,24 +92,6 @@ public sealed class ConsoleLogService : IDisposable
         BinaryPrimitives.WriteUInt32BigEndian(bytes, checked((uint)timestampSeconds));
         Encoding.UTF8.GetBytes(message, bytes.AsSpan(4));
         return bytes;
-    }
-
-    public void Start()
-    {
-        // Hook Console.Out
-        try
-        {
-            _originalConsoleOut = Console.Out;
-            _captureWriter = new ConsoleLogCaptureWriter(_originalConsoleOut, EnqueueLog);
-            Console.SetOut(_captureWriter);
-        }
-        catch (Exception ex)
-        {
-            _pluginLogger.LogWarning(ex, "Failed to hook Console.Out");
-        }
-
-        // Start background flushing task
-        _ = Task.Run(ProcessLogsAsync, _cts.Token);
     }
 
     public void EnqueueLog(string message, string level = "INFO")

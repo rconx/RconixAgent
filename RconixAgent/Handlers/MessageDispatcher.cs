@@ -13,18 +13,19 @@ public sealed class MessageDispatcher
 {
     private readonly ExecCommandHandler _execCommandHandler;
     private readonly FileCommandHandler _fileCommandHandler;
+    private readonly ConsoleLogsHandler _consoleLogsHandler;
     private readonly ILogger _logger;
-    private readonly ConsoleLogService? _consoleLogService;
 
     public MessageDispatcher(
         ExecCommandHandler execCommandHandler,
         FileCommandHandler fileCommandHandler,
-        ILogger logger, ConsoleLogService? consoleLogService = null)
+        ConsoleLogsHandler consoleLogHandler,
+        ILogger logger)
     {
         _execCommandHandler = execCommandHandler;
         _fileCommandHandler = fileCommandHandler;
+        _consoleLogsHandler = consoleLogHandler;
         _logger = logger;
-        _consoleLogService = consoleLogService;
     }
 
     public void Dispatch(AgentMessage message)
@@ -35,11 +36,7 @@ public sealed class MessageDispatcher
         switch (message.Type)
         {
             case MessageType.SendConsoleLogs:
-                SendConsoleLogsRequest? request = message.GetPayloadAsJsonSafe<SendConsoleLogsRequest>();
-                if (request != null)
-                {
-                    _consoleLogService?.RequestStreaming(request.Duration);
-                }
+                _consoleLogsHandler.HandleSendConsoleLogs(message);
                 break;
             case MessageType.Report:
                 _logger.LogDebug("Received REPORT response from server: {Body}", message.GetPayloadAsString());
