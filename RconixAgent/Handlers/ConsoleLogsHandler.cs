@@ -21,7 +21,7 @@ public sealed class ConsoleLogsHandler
         SendConsoleLogsRequest? request = message.GetPayloadAsJsonSafe<SendConsoleLogsRequest>();
         if (request != null)
         {
-            _consoleLogService?.RequestStreaming(request.Duration);
+            _consoleLogService.RequestStreaming(request.Duration);
         }
     }
 }

@@ -3,6 +3,8 @@ using System.IO;
 using RconixAgent.Config;
 using RconixAgent.Handlers;
 using RconixAgent.Services;
+using RconixAgent.Protocol;
+using RconixAgent.Protocol.Models;
 using Xunit;
 
 namespace RconixAgent.Tests;
@@ -19,22 +21,31 @@ public class ConfigAndSecurityTests
     }
 
     [Fact]
-    public void Test_ResolveSafePath_Prevents_Directory_Traversal()
+    public async System.Threading.Tasks.Task Test_ResolveSafePath_Prevents_Directory_Traversal()
     {
-        string baseDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "test_root"));
+        string baseDir = Path.Combine(Path.GetTempPath(), "rconix-security-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(baseDir);
-
-        // Safe relative path
-        string? safe = FileCommandHandler.ResolveSafePath(baseDir, "csgo/cfg/server.cfg");
-        Assert.NotNull(safe);
-        Assert.StartsWith(baseDir, safe);
-
-        // Malicious directory traversal attempt
-        string? escaped = FileCommandHandler.ResolveSafePath(baseDir, "../../../etc/passwd");
-        Assert.Null(escaped);
-
-        string? escapedWin = FileCommandHandler.ResolveSafePath(baseDir, "..\\..\\windows\\system32");
-        Assert.Null(escapedWin);
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(baseDir, "csgo", "cfg"));
+            await File.WriteAllTextAsync(Path.Combine(baseDir, "csgo", "cfg", "server.cfg"), "safe");
+            using AgentConnection agent = await AgentConnection.OpenAsync(
+                new AgentConfig { AllowedFileRoot = baseDir }, baseDir);
+            AgentMessage safe = await agent.RequestAsync(MessageType.ReadFile,
+                new ReadFileRequest { Path = "csgo/cfg/server.cfg" });
+            Assert.Equal(MessageType.ReadFile, safe.Type);
+            foreach (string path in new[] { "../../../etc/passwd", "..\\..\\windows\\system32" })
+            {
+                AgentMessage denied = await agent.RequestAsync(MessageType.ReadFile,
+                    new ReadFileRequest { Path = path });
+                Assert.Equal(MessageType.ReadFileError, denied.Type);
+                Assert.Contains("Access denied", denied.GetPayloadAsJson<ReadFileErrorResponse>()!.Message);
+            }
+        }
+        finally
+        {
+            Directory.Delete(baseDir, recursive: true);
+        }
     }
 
     [Fact]

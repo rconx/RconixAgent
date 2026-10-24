@@ -1,73 +1,74 @@
-using System;
-using System.IO;
 using System.Buffers.Binary;
 using System.Text;
-using System.Threading;
 using System.Threading.Channels;
-using System.Threading.Tasks;
+using CounterStrikeSharp.API.Core;
 using Microsoft.Extensions.Logging;
-using RconixAgent.Protocol;
 using RconixAgent.Config;
+using RconixAgent.Protocol;
 
 namespace RconixAgent.Services;
 
-/// <summary>
-/// Service that intercepts console and logger output and streams logs to the WebSocket server.
-/// </summary>
 public sealed class ConsoleLogService : IDisposable
 {
-    private readonly AgentWebSocketClient _wsClient;
-    private readonly ILogger _pluginLogger;
-
-    private readonly Channel<byte[]> _logChannel = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(2000)
-    {
-        FullMode = BoundedChannelFullMode.DropOldest
-    });
-
-    private readonly CancellationTokenSource _cts = new();
+    private readonly AgentWebSocketClient? _wsClient;
+    private readonly NativeConsoleLogListener? _listener;
+    private readonly ILogger _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly Func<byte[], CancellationToken, ValueTask> _send;
     private readonly bool _enabled;
-    private readonly TextWriter? _originalConsoleOut;
-    private readonly ConsoleLogCaptureWriter? _captureWriter;
-    private long _sendUntil;
-
-    public ConsoleLogService(AgentWebSocketClient wsClient, ILogger pluginLogger, AgentConfig config)
-        : this(wsClient, pluginLogger, TimeProvider.System, config)
+    private readonly Channel<QueuedLog> _logs = Channel.CreateBounded<QueuedLog>(new BoundedChannelOptions(256)
     {
-    }
+        FullMode = BoundedChannelFullMode.DropOldest,
+        SingleReader = true
+    });
+    private readonly CancellationTokenSource _cts = new();
+    private long _sendUntil;
+    private long _generation;
+    private int _disposed;
 
-    internal ConsoleLogService(AgentWebSocketClient wsClient, ILogger pluginLogger, TimeProvider timeProvider, AgentConfig config)
+    public ConsoleLogService(AgentWebSocketClient wsClient, ILogger logger, AgentConfig config, string gameDirectory)
+        : this(config, logger, TimeProvider.System,
+            (payload, token) => wsClient.SendBinaryAsync(MessageType.ConsoleLog, payload, token))
     {
         _wsClient = wsClient;
-        _pluginLogger = pluginLogger;
-        _timeProvider = timeProvider;
         _wsClient.Disconnected += OnDisconnected;
-        _enabled = config.SendConsoleLogs;
-
         if (_enabled)
         {
-            // Hook Console.Out
             try
             {
-                _originalConsoleOut = Console.Out;
-                _captureWriter = new ConsoleLogCaptureWriter(_originalConsoleOut, EnqueueLog);
-                Console.SetOut(_captureWriter);
+                string path = Path.Join(gameDirectory, Constants.RootBinaryPath,
+                    $"{Constants.ModulePrefix}tier0{Constants.ModuleSuffix}");
+                _listener = NativeConsoleLogListener.Attach(path, EnqueueLog, () => IsStreaming);
             }
             catch (Exception ex)
             {
-                _pluginLogger.LogWarning(ex, "Failed to hook Console.Out");
+                _logger.LogWarning(ex, "Failed to attach the native console logging listener");
             }
+        }
+    }
 
-            // Start background flushing task
-            _ = Task.Run(ProcessLogsAsync, _cts.Token);
+    internal ConsoleLogService(AgentConfig config, ILogger logger, TimeProvider timeProvider,
+        Func<byte[], CancellationToken, ValueTask> send)
+    {
+        _logger = logger;
+        _timeProvider = timeProvider;
+        _send = send;
+        _enabled = config.SendConsoleLogs;
+        if (_enabled)
+        {
+            _ = ProcessLogsAsync(_cts.Token);
         }
     }
 
     public void RequestStreaming(int duration)
     {
-        if (!_enabled || duration <= 0)
+        if (!_enabled || Volatile.Read(ref _disposed) != 0 || duration <= 0)
         {
             return;
+        }
+        if (!IsStreaming)
+        {
+            Interlocked.Increment(ref _generation);
         }
         Interlocked.Exchange(ref _sendUntil, _timeProvider.GetTimestamp() + duration * _timeProvider.TimestampFrequency);
     }
@@ -77,16 +78,19 @@ public sealed class ConsoleLogService : IDisposable
         get
         {
             long until = Interlocked.Read(ref _sendUntil);
-            return until != 0 && _timeProvider.GetTimestamp() - until < 0;
+            return Volatile.Read(ref _disposed) == 0 && until != 0 && _timeProvider.GetTimestamp() - until < 0;
         }
     }
 
-    private void OnDisconnected(object? sender, EventArgs args)
+    private void OnDisconnected(object? sender, EventArgs args) => StopStreaming();
+
+    internal void StopStreaming()
     {
+        Interlocked.Increment(ref _generation);
         Interlocked.Exchange(ref _sendUntil, 0);
     }
 
-    internal static byte[] EncodeLog(string message, long timestampSeconds)
+    internal static byte[] EncodeLog(ReadOnlySpan<char> message, long timestampSeconds)
     {
         byte[] bytes = new byte[4 + Encoding.UTF8.GetByteCount(message)];
         BinaryPrimitives.WriteUInt32BigEndian(bytes, checked((uint)timestampSeconds));
@@ -94,177 +98,64 @@ public sealed class ConsoleLogService : IDisposable
         return bytes;
     }
 
-    public void EnqueueLog(string message, string level = "INFO")
+    public void EnqueueLog(string message)
     {
-        if (!IsStreaming || string.IsNullOrWhiteSpace(message))
+        long generation = Interlocked.Read(ref _generation);
+        if (!IsStreaming || string.IsNullOrEmpty(message))
         {
             return;
         }
-
-        // Skip internal agent log echo to prevent recursion loops
-        if (message.Contains("[RconixAgent]", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("[rconix]", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("[CsSharpAgent]", StringComparison.OrdinalIgnoreCase))
+        long timestamp = _timeProvider.GetUtcNow().ToUnixTimeSeconds();
+        for (int offset = 0; offset < message.Length;)
         {
-            return;
+            int length = Math.Min(16_384, message.Length - offset);
+            if (offset + length < message.Length && char.IsHighSurrogate(message[offset + length - 1]))
+            {
+                length--;
+            }
+            _logs.Writer.TryWrite(new QueuedLog(generation, EncodeLog(message.AsSpan(offset, length), timestamp)));
+            offset += length;
         }
-
-        _logChannel.Writer.TryWrite(EncodeLog(message.TrimEnd(), _timeProvider.GetUtcNow().ToUnixTimeSeconds()));
     }
 
-    private async Task ProcessLogsAsync()
+    private async Task ProcessLogsAsync(CancellationToken token)
     {
-        ChannelReader<byte[]> reader = _logChannel.Reader;
-        CancellationToken token = _cts.Token;
-
         try
         {
-            while (await reader.WaitToReadAsync(token).ConfigureAwait(false))
+            await foreach (QueuedLog log in _logs.Reader.ReadAllAsync(token).ConfigureAwait(false))
             {
-                while (reader.TryRead(out byte[]? logItem))
+                if (IsStreaming && log.Generation == Interlocked.Read(ref _generation))
                 {
-                    try
-                    {
-                        if (IsStreaming)
-                        {
-                            await _wsClient.SendBinaryAsync(MessageType.ConsoleLog, logItem, token).ConfigureAwait(false);
-                        }
-                    }
-                    catch
-                    {
-                        // Network error or client disconnected; ignore dropped logs
-                    }
+                    await _send(log.Payload, token).ConfigureAwait(false);
                 }
-
-                // Brief pause to allow log batching and prevent WebSocket flooding
-                await Task.Delay(50, token).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            // Expected on stop
+            // Cancellation is the normal shutdown path.
         }
         catch (Exception ex)
         {
-            _pluginLogger.LogError(ex, "Error in ConsoleLogService processing loop");
+            _logger.LogError(ex, "Console log streaming stopped unexpectedly");
         }
     }
 
     public void Dispose()
     {
-        _wsClient.Disconnected -= OnDisconnected;
-        Interlocked.Exchange(ref _sendUntil, 0);
-        _cts.Cancel();
-
-        // Restore Console.Out
-        if (_originalConsoleOut != null)
-        {
-            try
-            {
-                Console.SetOut(_originalConsoleOut);
-            }
-            catch
-            {
-                // Ignore
-            }
-        }
-
-        _captureWriter?.Dispose();
-        _cts.Dispose();
-    }
-}
-
-/// <summary>
-/// A TextWriter decorator that splits output by lines and invokes a callback while still writing to the underlying console.
-/// </summary>
-public sealed class ConsoleLogCaptureWriter : TextWriter
-{
-    private readonly TextWriter _inner;
-    private readonly Action<string, string> _onLine;
-    private readonly StringBuilder _lineBuffer = new();
-    private readonly Lock _lock = new();
-
-    public override Encoding Encoding => _inner.Encoding;
-
-    public ConsoleLogCaptureWriter(TextWriter inner, Action<string, string> onLine)
-    {
-        _inner = inner;
-        _onLine = onLine;
-    }
-
-    public override void Write(char value)
-    {
-        _inner.Write(value);
-
-        lock (_lock)
-        {
-            if (value == '\n')
-            {
-                FlushBufferedLine();
-            }
-            else if (value != '\r')
-            {
-                _lineBuffer.Append(value);
-            }
-        }
-    }
-
-    public override void Write(string? value)
-    {
-        _inner.Write(value);
-
-        if (string.IsNullOrEmpty(value))
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
-
-        lock (_lock)
+        _listener?.Dispose();
+        if (_wsClient != null)
         {
-            for (int i = 0; i < value.Length; i++)
-            {
-                char c = value[i];
-                if (c == '\n')
-                {
-                    FlushBufferedLine();
-                }
-                else if (c != '\r')
-                {
-                    _lineBuffer.Append(c);
-                }
-            }
+            _wsClient.Disconnected -= OnDisconnected;
         }
+        StopStreaming();
+        _cts.Cancel();
+        _logs.Writer.TryComplete();
+        _cts.Dispose();
     }
 
-    public override void WriteLine(string? value)
-    {
-        _inner.WriteLine(value);
-
-        lock (_lock)
-        {
-            if (!string.IsNullOrEmpty(value))
-            {
-                _lineBuffer.Append(value);
-            }
-            FlushBufferedLine();
-        }
-    }
-
-    private void FlushBufferedLine()
-    {
-        if (_lineBuffer.Length > 0)
-        {
-            string line = _lineBuffer.ToString();
-            _lineBuffer.Clear();
-            _onLine(line, "INFO");
-        }
-    }
-
-    public override void Flush()
-    {
-        _inner.Flush();
-        lock (_lock)
-        {
-            FlushBufferedLine();
-        }
-    }
+    private readonly record struct QueuedLog(long Generation, byte[] Payload);
 }
