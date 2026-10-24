@@ -2,7 +2,6 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using CounterStrikeSharp.API;
-using CounterStrikeSharp.API.Core;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Config;
 using RconixAgent.Protocol;
@@ -11,8 +10,8 @@ using RconixAgent.Protocol.Models;
 namespace RconixAgent.Services;
 
 /// <summary>
-/// Service that periodically collects server stats and sends REPORT messages to the WebSocket server.
-/// The first REPORT is sent one configured interval after registration; reporting stops on disconnect.
+/// Sends reports at the configured elapsed-time interval, starting after registration.
+/// Collection and sending run on timer threads; StatsCollector dispatches game-state reads.
 /// </summary>
 public sealed class PeriodicReportService : IDisposable
 {
@@ -20,32 +19,21 @@ public sealed class PeriodicReportService : IDisposable
     private readonly StatsCollector _statsCollector;
     private readonly AgentWebSocketClient _wsClient;
     private readonly ILogger _logger;
-
-    private readonly ElapsedReportTimer _timer;
-    private int _connectionVersion;
-    private int _reportingVersion;
-    private Task _backgroundWork = Task.CompletedTask;
+    private readonly SemaphoreSlim _collectionLock = new(1, 1);
+    private Timer? _timer;
     private CancellationTokenSource? _sessionCancellation;
+    private int _connectionVersion;
     private volatile bool _isDisposed;
 
-    public PeriodicReportService(
-        BasePlugin plugin,
-        AgentConfig config,
-        StatsCollector statsCollector,
-        AgentWebSocketClient wsClient,
-        ILogger logger)
+    public PeriodicReportService(AgentConfig config, StatsCollector statsCollector,
+        AgentWebSocketClient wsClient, ILogger logger)
     {
         _config = config;
         _statsCollector = statsCollector;
         _wsClient = wsClient;
         _logger = logger;
-        _timer = new ElapsedReportTimer(TimeSpan.FromSeconds(config.ReportIntervalSeconds),
-            Server.NextWorldUpdate, SendReport);
     }
 
-    /// <summary>
-    /// Subscribes to connection events. Must be called before the WebSocket client is started.
-    /// </summary>
     public void Start()
     {
         if (_config.ReportIntervalSeconds <= 0)
@@ -58,9 +46,7 @@ public sealed class PeriodicReportService : IDisposable
         _wsClient.Disconnected += OnDisconnected;
     }
 
-    // Connection events run on background threads. Ignore callbacks superseded by a later event.
     private void OnRegistered(object? sender, EventArgs e) => QueueConnectionChange(StartTimer);
-
     private void OnDisconnected(object? sender, EventArgs e) => QueueConnectionChange(StopTimer);
 
     private void QueueConnectionChange(Action callback)
@@ -84,86 +70,70 @@ public sealed class PeriodicReportService : IDisposable
 
         StopTimer();
         _statsCollector.Reset();
-        _reportingVersion = Volatile.Read(ref _connectionVersion);
-        int version = _reportingVersion;
         _sessionCancellation = new CancellationTokenSource();
-        Task previousWork = _backgroundWork;
-        _backgroundWork = Task.Run(async () =>
+        CancellationToken token = _sessionCancellation.Token;
+        int version = Volatile.Read(ref _connectionVersion);
+        // Prime network counters off-thread, serialized with any previous session's collection.
+        Task baseline = Task.Run(async () =>
         {
-            // Serialize network baselines and samples, including across reconnects.
+            await _collectionLock.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                await previousWork.ConfigureAwait(false);
-                if (IsCurrentSession(version))
-                {
-                    _statsCollector.ResetSystemCollection();
-                }
+                token.ThrowIfCancellationRequested();
+                _statsCollector.ResetSystemCollection();
             }
-            catch (Exception ex)
+            finally
             {
-                _logger.LogError(ex, "Failed to initialize system reporting baseline");
+                _collectionLock.Release();
             }
-        }, CancellationToken.None);
-
-        // Elapsed time keeps advancing in hibernation; collection still runs on the game thread.
-        _timer.Start();
+        }, token);
+        TimeSpan interval = TimeSpan.FromSeconds(_config.ReportIntervalSeconds);
+        _timer = new Timer(state => _ = SendReportAsync(baseline, version, token), null, interval, interval);
     }
 
     private void StopTimer()
     {
-        _timer.Stop();
+        _timer?.Dispose();
+        _timer = null;
         _sessionCancellation?.Cancel();
         _sessionCancellation?.Dispose();
         _sessionCancellation = null;
         _statsCollector.StopCollection();
     }
 
-    private bool IsCurrentSession(int version) =>
-        !_isDisposed && _wsClient.IsRegistered && version == Volatile.Read(ref _connectionVersion);
-
-    private void SendReport()
+    private async Task SendReportAsync(Task baseline, int version, CancellationToken token)
     {
-        if (_isDisposed || !_wsClient.IsRegistered || _reportingVersion != Volatile.Read(ref _connectionVersion))
+        if (_isDisposed || !_wsClient.IsRegistered || version != Volatile.Read(ref _connectionVersion) ||
+            token.IsCancellationRequested || !baseline.IsCompleted)
         {
-            return;
-        }
-
-        if (!_backgroundWork.IsCompleted)
-        {
-            _logger.LogWarning("Skipping report because the previous system sample or send is still running.");
             return;
         }
 
         try
         {
-            // Copy engine-owned data only. Never pass native entities to the background worker.
-            ReportPayload payload = _statsCollector.GetReportPayload();
-            int version = _reportingVersion;
-            CancellationToken token = _sessionCancellation!.Token;
-            _backgroundWork = Task.Run(async () =>
+            // Skip a tick if collection or sending is still in progress; never queue a backlog.
+            if (!await _collectionLock.WaitAsync(0, token).ConfigureAwait(false))
             {
-                try
-                {
-                    if (!IsCurrentSession(version))
-                    {
-                        return;
-                    }
+                return;
+            }
 
-                    _statsCollector.CompleteReportPayload(payload);
-                    if (IsCurrentSession(version))
-                    {
-                        await _wsClient.SendAsync(MessageType.Report, payload, token).ConfigureAwait(false);
-                    }
-                }
-                catch (OperationCanceledException) when (token.IsCancellationRequested)
+            try
+            {
+                await baseline.ConfigureAwait(false);
+                ReportPayload payload = await _statsCollector.GetReportPayload(token).ConfigureAwait(false);
+                if (version == Volatile.Read(ref _connectionVersion))
                 {
-                    // A disconnected or unloaded session must not finish sending its report.
+                    await _wsClient.SendAsync(MessageType.Report, payload, token).ConfigureAwait(false);
                 }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Failed to complete periodic report");
-                }
-            }, CancellationToken.None);
+            }
+            finally
+            {
+                _collectionLock.Release();
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Disconnect or unload cancelled this reporting session.
         }
         catch (Exception ex)
         {
@@ -177,6 +147,5 @@ public sealed class PeriodicReportService : IDisposable
         _wsClient.Registered -= OnRegistered;
         _wsClient.Disconnected -= OnDisconnected;
         StopTimer();
-        _timer.Dispose();
     }
 }

@@ -171,7 +171,7 @@ public sealed class AgentWebSocketClient : IDisposable
         try
         {
             // Gathered on every send so that reconnects and retries report the current server state
-            ConnectPayload payload = await _statsCollector.GetConnectPayload().WaitAsync(token).ConfigureAwait(false);
+            ConnectPayload payload = await _statsCollector.GetConnectPayload(token).ConfigureAwait(false);
 
             _logger.LogInformation("Sending CONNECTION message to server...");
             await SendAsync(AgentMessage.CreateJson(NextMessageId(), MessageType.Connect, payload), token).ConfigureAwait(false);

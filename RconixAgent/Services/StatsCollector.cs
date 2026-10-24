@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Plugin.Host;
@@ -27,6 +29,7 @@ public sealed class StatsCollector
     private readonly string _gameDirectory;
     private readonly TickTimeTracker _tickTimeTracker;
     private readonly NetworkCollector _networkCollector;
+    private readonly Action<Action> _nextWorldUpdate;
     private bool? _isHibernating;
     private readonly ConcurrentDictionary<int, long> _playerConnectTimes = new();
 
@@ -38,13 +41,14 @@ public sealed class StatsCollector
     }
 
     internal StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory,
-        TickTimeTracker tickTimeTracker, NetworkCollector networkCollector)
+        TickTimeTracker tickTimeTracker, NetworkCollector networkCollector, Action<Action>? nextWorldUpdate = null)
     {
         _plugin = plugin;
         _config = config;
         _gameDirectory = gameDirectory;
         _tickTimeTracker = tickTimeTracker;
         _networkCollector = networkCollector;
+        _nextWorldUpdate = nextWorldUpdate ?? Server.NextWorldUpdate;
     }
 
     /// <summary>
@@ -63,47 +67,57 @@ public sealed class StatsCollector
         _playerConnectTimes.TryRemove(slot, out _);
     }
 
-    public async Task<ConnectPayload> GetConnectPayload()
+    /// <summary>
+    /// Returns a complete CONNECT payload. Call from a background thread;
+    /// game-state reads are dispatched to the next world update, including during hibernation.
+    /// </summary>
+    public async Task<ConnectPayload> GetConnectPayload(CancellationToken cancellationToken = default)
     {
-        ConnectPayload connectPayload = await GetConnectPayloadOnGameThread().ConfigureAwait(false);
-        CompleteConnectPayload(connectPayload);
-        return connectPayload;
+        ConnectPayload payload = await OnGameThread(() => new ConnectPayload
+        {
+            AuthToken = _config.AuthToken,
+            AgentVersion = _plugin.ModuleVersion,
+            CounterStrikeSharpVersion = GetCounterStrikeSharpVersion(),
+            MetamodVersion = GetMetamodVersion(),
+            MaxPlayersLimit = GetMaxPlayers(),
+            Map = GetCurrentMap(),
+            Hostname = GetHostname(),
+            ServerIp = GetServerIp(),
+            Port = GetServerPort(),
+            SendConsoleLogs = _config.SendConsoleLogs,
+            AllowRemoteExec = _config.AllowRemoteExec,
+            Players = GetPlayersList(),
+            Plugins = GetInstalledPlugins()
+        }, cancellationToken).ConfigureAwait(false);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        payload.CounterStrikeVersion = GetCounterStrikeVersion();
+        payload.CpuUsage = SystemMetrics.GetCpuUsage();
+        payload.MemoryInfo = SystemMetrics.GetMemoryInfo();
+        return payload;
     }
 
-    /// <summary>
-    /// Gathers game-thread data for the initial CONNECTION message. Must be called on main game thread.
-    /// </summary>
-    private Task<ConnectPayload> GetConnectPayloadOnGameThread()
+    private Task<T> OnGameThread<T>(Func<T> collect, CancellationToken cancellationToken)
     {
-        TaskCompletionSource<ConnectPayload> tcs = new TaskCompletionSource<ConnectPayload>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Server.NextWorldUpdate(() =>
+        TaskCompletionSource<T> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _nextWorldUpdate(() =>
         {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                completion.SetCanceled(cancellationToken);
+                return;
+            }
+
             try
             {
-                ConnectPayload connectPayload = new ConnectPayload
-                {
-                    AuthToken = _config.AuthToken,
-                    AgentVersion = _plugin.ModuleVersion,
-                    CounterStrikeSharpVersion = GetCounterStrikeSharpVersion(),
-                    MetamodVersion = GetMetamodVersion(),
-                    MaxPlayersLimit = GetMaxPlayers(),
-                    Map = GetCurrentMap(),
-                    Hostname = GetHostname(),
-                    ServerIp = GetServerIp(),
-                    Port = GetServerPort(),
-                    SendConsoleLogs = _config.SendConsoleLogs,
-                    AllowRemoteExec = _config.AllowRemoteExec,
-                    Players = GetPlayersList(),
-                    Plugins = GetInstalledPlugins()
-                };
-                tcs.SetResult(connectPayload);
+                completion.SetResult(collect());
             }
             catch (Exception ex)
             {
-                tcs.SetException(ex);
+                completion.SetException(ex);
             }
         });
-        return tcs.Task;
+        return completion.Task.WaitAsync(cancellationToken);
     }
 
     /// <summary>
@@ -124,11 +138,12 @@ public sealed class StatsCollector
     }
 
     /// <summary>
-    /// Gathers game-thread data for a periodic REPORT message. Must be called on main game thread.
+    /// Returns a complete REPORT payload. Call from a background thread and serialize calls
+    /// with ResetSystemCollection to preserve the network sampling window.
     /// </summary>
-    public ReportPayload GetReportPayload()
+    public async Task<ReportPayload> GetReportPayload(CancellationToken cancellationToken = default)
     {
-        return new ReportPayload
+        ReportPayload payload = await OnGameThread(() => new ReportPayload
         {
             MaxPlayersLimit = GetMaxPlayers(),
             Map = GetCurrentMap(),
@@ -136,7 +151,13 @@ public sealed class StatsCollector
             IsHibernating = _isHibernating,
             Players = GetPlayersList(),
             Plugins = GetInstalledPlugins()
-        };
+        }, cancellationToken).ConfigureAwait(false);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        payload.CpuUsage = SystemMetrics.GetCpuUsage();
+        payload.MemoryInfo = SystemMetrics.GetMemoryInfo();
+        payload.Network = _networkCollector.Collect();
+        return payload;
     }
 
     // Called on the game thread by the engine; do not infer hibernation from player count.
@@ -144,32 +165,12 @@ public sealed class StatsCollector
 
     /// <summary>
     /// Primes the network baseline on a background worker before the first report.
-    /// Must be serialized with CompleteReportPayload.
+    /// Must be serialized with GetReportPayload.
     /// </summary>
     public void ResetSystemCollection()
     {
         _networkCollector.Reset();
         _networkCollector.Collect();
-    }
-
-    /// <summary>
-    /// Adds system metrics to a detached game snapshot on a background worker.
-    /// </summary>
-    public void CompleteReportPayload(ReportPayload payload)
-    {
-        payload.CpuUsage = SystemMetrics.GetCpuUsage();
-        payload.MemoryInfo = SystemMetrics.GetMemoryInfo();
-        payload.Network = _networkCollector.Collect();
-    }
-
-    /// <summary>
-    /// Adds process metrics and file-based version information off the game thread.
-    /// </summary>
-    private void CompleteConnectPayload(ConnectPayload payload)
-    {
-        payload.CounterStrikeVersion = GetCounterStrikeVersion();
-        payload.CpuUsage = SystemMetrics.GetCpuUsage();
-        payload.MemoryInfo = SystemMetrics.GetMemoryInfo();
     }
 
     public static string? GetCurrentMap()

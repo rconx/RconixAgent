@@ -29,36 +29,75 @@ public class ReportCollectionTests
     }
 
     [Fact]
-    public async Task GameSnapshotDoesNotSampleNetworkAndWorkerPreservesSnapshot()
+    public async Task ReportMethodDispatchesGameReadsAndReturnsCompletedPayloadOffThread()
     {
+        using ThreadLocal<bool> onGameThread = new();
+        Queue<Action> worldUpdates = new();
         int reads = 0;
         NetworkCollector network = new(() =>
         {
+            Assert.False(onGameThread.Value);
             reads++;
             return new Dictionary<string, NetworkInfo>
             {
                 ["eth0"] = new() { InBytes = reads * 100, OutBytes = reads * 200 }
             };
         });
-        StatsCollector stats = new(null!, new AgentConfig(), "", new TickTimeTracker(), network);
-        Assert.Null(stats.GetReportPayload().IsHibernating);
+        StatsCollector stats = new(null!, new AgentConfig(), "", new TickTimeTracker(), network,
+            worldUpdates.Enqueue);
         stats.OnHibernationUpdate(true);
         stats.Reset();
-        ReportPayload snapshot = stats.GetReportPayload();
+        await Task.Run(stats.ResetSystemCollection);
+
+        Task<ReportPayload> pending = stats.GetReportPayload();
+        Assert.False(pending.IsCompleted);
+        Assert.Equal(1, reads);
+        onGameThread.Value = true;
+        worldUpdates.Dequeue()();
+        onGameThread.Value = false;
         stats.OnHibernationUpdate(false);
-        Assert.Equal(0, reads);
-        Assert.Null(snapshot.Network);
+        ReportPayload report = await pending;
 
-        await Task.Run(() =>
-        {
-            stats.ResetSystemCollection();
-            stats.CompleteReportPayload(snapshot);
-        });
-
-        Assert.True(snapshot.IsHibernating);
-        Assert.Equal(100, snapshot.Network!.InBytes);
-        Assert.Equal(200, snapshot.Network.OutBytes);
-        Assert.False(stats.GetReportPayload().IsHibernating);
+        Assert.True(report.IsHibernating);
+        Assert.Equal(100, report.Network!.InBytes);
+        Assert.Equal(200, report.Network.OutBytes);
         Assert.Equal(2, reads);
+        Assert.Empty(worldUpdates);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CancelledCollectionDoesNotReadGameOrSystemState(bool connect)
+    {
+        Queue<Action> worldUpdates = new();
+        int reads = 0;
+        NetworkCollector network = new(() =>
+        {
+            reads++;
+            return new Dictionary<string, NetworkInfo>();
+        });
+        StatsCollector stats = new(null!, new AgentConfig(), "", new TickTimeTracker(), network,
+            worldUpdates.Enqueue);
+        using CancellationTokenSource cancellation = new();
+        Task pending = connect
+            ? stats.GetConnectPayload(cancellation.Token)
+            : stats.GetReportPayload(cancellation.Token);
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        worldUpdates.Dequeue()();
+        Assert.Equal(0, reads);
+    }
+
+    [Fact]
+    public async Task GameThreadFailureReachesConnectCaller()
+    {
+        Queue<Action> worldUpdates = new();
+        // A missing plugin fails at ModuleVersion inside the dispatched callback.
+        StatsCollector stats = new(null!, new AgentConfig(), "", new TickTimeTracker(), new NetworkCollector(),
+            worldUpdates.Enqueue);
+        Task<ConnectPayload> pending = stats.GetConnectPayload();
+        worldUpdates.Dequeue()();
+        await Assert.ThrowsAsync<NullReferenceException>(() => pending);
     }
 }

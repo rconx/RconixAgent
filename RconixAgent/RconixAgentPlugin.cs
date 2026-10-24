@@ -1,5 +1,4 @@
 using System;
-using System.Threading.Tasks;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
@@ -54,7 +53,7 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         new PlayerEventHandler(this, statsCollector, _wsClient).Register();
 
         // Start Periodic Reporting if configured; subscribes to connection events, so it must precede the client start
-        _periodicReportService = new PeriodicReportService(this, Config, statsCollector, _wsClient, Logger);
+        _periodicReportService = new PeriodicReportService(Config, statsCollector, _wsClient, Logger);
         _periodicReportService.Start();
 
         // Start WebSocket Client Connection; on server startup the game globals (map, max players, players, convars)
