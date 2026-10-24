@@ -63,27 +63,47 @@ public sealed class StatsCollector
         _playerConnectTimes.TryRemove(slot, out _);
     }
 
+    public async Task<ConnectPayload> GetConnectPayload()
+    {
+        ConnectPayload connectPayload = await GetConnectPayloadOnGameThread().ConfigureAwait(false);
+        CompleteConnectPayload(connectPayload);
+        return connectPayload;
+    }
+
     /// <summary>
     /// Gathers game-thread data for the initial CONNECTION message. Must be called on main game thread.
     /// </summary>
-    public ConnectPayload GetConnectPayload()
+    private Task<ConnectPayload> GetConnectPayloadOnGameThread()
     {
-        return new ConnectPayload
+        TaskCompletionSource<ConnectPayload> tcs = new TaskCompletionSource<ConnectPayload>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Server.NextWorldUpdate(() =>
         {
-            AuthToken = _config.AuthToken,
-            AgentVersion = _plugin.ModuleVersion,
-            CounterStrikeSharpVersion = GetCounterStrikeSharpVersion(),
-            MetamodVersion = GetMetamodVersion(),
-            MaxPlayersLimit = GetMaxPlayers(),
-            Map = GetCurrentMap(),
-            Hostname = GetHostname(),
-            ServerIp = GetServerIp(),
-            Port = GetServerPort(),
-            SendConsoleLogs = _config.SendConsoleLogs,
-            AllowRemoteExec = _config.AllowRemoteExec,
-            Players = GetPlayersList(),
-            Plugins = GetInstalledPlugins()
-        };
+            try
+            {
+                ConnectPayload connectPayload = new ConnectPayload
+                {
+                    AuthToken = _config.AuthToken,
+                    AgentVersion = _plugin.ModuleVersion,
+                    CounterStrikeSharpVersion = GetCounterStrikeSharpVersion(),
+                    MetamodVersion = GetMetamodVersion(),
+                    MaxPlayersLimit = GetMaxPlayers(),
+                    Map = GetCurrentMap(),
+                    Hostname = GetHostname(),
+                    ServerIp = GetServerIp(),
+                    Port = GetServerPort(),
+                    SendConsoleLogs = _config.SendConsoleLogs,
+                    AllowRemoteExec = _config.AllowRemoteExec,
+                    Players = GetPlayersList(),
+                    Plugins = GetInstalledPlugins()
+                };
+                tcs.SetResult(connectPayload);
+            }
+            catch (Exception ex)
+            {
+                tcs.SetException(ex);
+            }
+        });
+        return tcs.Task;
     }
 
     /// <summary>
@@ -145,7 +165,7 @@ public sealed class StatsCollector
     /// <summary>
     /// Adds process metrics and file-based version information off the game thread.
     /// </summary>
-    public void CompleteConnectPayload(ConnectPayload payload)
+    private void CompleteConnectPayload(ConnectPayload payload)
     {
         payload.CounterStrikeVersion = GetCounterStrikeVersion();
         payload.CpuUsage = SystemMetrics.GetCpuUsage();

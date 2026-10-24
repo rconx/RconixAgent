@@ -37,12 +37,7 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         StatsCollector statsCollector = new StatsCollector(this, Config, gameDirectory);
 
         // Initialize WebSocket Client; the CONNECT payload requires the main game thread, so it is gathered on the next world update (including during hibernation)
-        _wsClient = new AgentWebSocketClient(Config, async () =>
-        {
-            Protocol.Models.ConnectPayload payload = await GatherOnNextWorldUpdate(statsCollector.GetConnectPayload).ConfigureAwait(false);
-            statsCollector.CompleteConnectPayload(payload);
-            return payload;
-        }, Logger);
+        _wsClient = new AgentWebSocketClient(Config, statsCollector, Logger);
         MessageDispatcher messageDispatcher = new MessageDispatcher(
             new ExecCommandHandler(this, Config, _wsClient),
             new FileCommandHandler(this, Config, _wsClient, gameDirectory),
@@ -93,26 +88,6 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         _wsClient = null;
 
         Logger.LogInformation("RconixAgent unloaded.");
-    }
-
-    /// <summary>
-    /// Runs the given function on the main game thread during the next world update (including during hibernation) and returns its result.
-    /// </summary>
-    private static Task<T> GatherOnNextWorldUpdate<T>(Func<T> func)
-    {
-        TaskCompletionSource<T> tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Server.NextWorldUpdate(() =>
-        {
-            try
-            {
-                tcs.SetResult(func());
-            }
-            catch (Exception ex)
-            {
-                tcs.SetException(ex);
-            }
-        });
-        return tcs.Task;
     }
 
     /// <summary>
