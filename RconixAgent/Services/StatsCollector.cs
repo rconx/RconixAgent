@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Plugin.Host;
@@ -27,22 +29,26 @@ public sealed class StatsCollector
     private readonly string _gameDirectory;
     private readonly TickTimeTracker _tickTimeTracker;
     private readonly NetworkCollector _networkCollector;
+    private readonly Action<Action> _nextWorldUpdate;
+    private bool? _isHibernating;
     private readonly ConcurrentDictionary<int, long> _playerConnectTimes = new();
 
     public StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory)
         : this(plugin, config, gameDirectory, new TickTimeTracker(), new NetworkCollector())
     {
         _tickTimeTracker.Register(plugin);
+        plugin.RegisterListener<Listeners.OnServerHibernationUpdate>(OnHibernationUpdate);
     }
 
     internal StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory,
-        TickTimeTracker tickTimeTracker, NetworkCollector networkCollector)
+        TickTimeTracker tickTimeTracker, NetworkCollector networkCollector, Action<Action>? nextWorldUpdate = null)
     {
         _plugin = plugin;
         _config = config;
         _gameDirectory = gameDirectory;
         _tickTimeTracker = tickTimeTracker;
         _networkCollector = networkCollector;
+        _nextWorldUpdate = nextWorldUpdate ?? Server.NextWorldUpdate;
     }
 
     /// <summary>
@@ -62,15 +68,15 @@ public sealed class StatsCollector
     }
 
     /// <summary>
-    /// Gathers all data required for the initial CONNECTION message. Must be called on main game thread.
+    /// Returns a complete CONNECT payload. Call from a background thread;
+    /// game-state reads are dispatched to the next world update, including during hibernation.
     /// </summary>
-    public ConnectPayload GetConnectPayload()
+    public async Task<ConnectPayload> GetConnectPayload(CancellationToken cancellationToken = default)
     {
-        return new ConnectPayload
+        ConnectPayload payload = await OnGameThread(() => new ConnectPayload
         {
             AuthToken = _config.AuthToken,
             AgentVersion = _plugin.ModuleVersion,
-            CounterStrikeVersion = GetCounterStrikeVersion(),
             CounterStrikeSharpVersion = GetCounterStrikeSharpVersion(),
             MetamodVersion = GetMetamodVersion(),
             MaxPlayersLimit = GetMaxPlayers(),
@@ -80,49 +86,91 @@ public sealed class StatsCollector
             Port = GetServerPort(),
             SendConsoleLogs = _config.SendConsoleLogs,
             AllowRemoteExec = _config.AllowRemoteExec,
-            CpuUsage = SystemMetrics.GetCpuUsage(),
-            MemoryInfo = SystemMetrics.GetMemoryInfo(),
             Players = GetPlayersList(),
             Plugins = GetInstalledPlugins()
-        };
+        }, cancellationToken).ConfigureAwait(false);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        payload.CounterStrikeVersion = GetCounterStrikeVersion();
+        payload.CpuUsage = SystemMetrics.GetCpuUsage();
+        payload.MemoryInfo = SystemMetrics.GetMemoryInfo();
+        return payload;
+    }
+
+    private Task<T> OnGameThread<T>(Func<T> collect, CancellationToken cancellationToken)
+    {
+        TaskCompletionSource<T> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _nextWorldUpdate(() =>
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                completion.SetCanceled(cancellationToken);
+                return;
+            }
+
+            try
+            {
+                completion.SetResult(collect());
+            }
+            catch (Exception ex)
+            {
+                completion.SetException(ex);
+            }
+        });
+        return completion.Task.WaitAsync(cancellationToken);
     }
 
     /// <summary>
-    /// Starts a fresh registered reporting session and samples the network baseline.
+    /// Starts a fresh registered game-state reporting session.
     /// Must be called on the main game thread before scheduling the first report.
     /// </summary>
     public void Reset()
     {
         _tickTimeTracker.StartCollection();
-        _networkCollector.Reset();
-        _networkCollector.Collect();
     }
 
     /// <summary>
-    /// Stops the reporting session and discards its samples and network baseline.
+    /// Stops game-state collection and discards its samples.
     /// </summary>
     public void StopCollection()
     {
         _tickTimeTracker.StopCollection();
-        _networkCollector.Reset();
     }
 
     /// <summary>
-    /// Gathers data for periodic REPORT message. Must be called on main game thread.
+    /// Returns a complete REPORT payload. Call from a background thread and serialize calls
+    /// with ResetSystemCollection to preserve the network sampling window.
     /// </summary>
-    public ReportPayload GetReportPayload()
+    public async Task<ReportPayload> GetReportPayload(CancellationToken cancellationToken = default)
     {
-        return new ReportPayload
+        ReportPayload payload = await OnGameThread(() => new ReportPayload
         {
-            CpuUsage = SystemMetrics.GetCpuUsage(),
-            MemoryInfo = SystemMetrics.GetMemoryInfo(),
             MaxPlayersLimit = GetMaxPlayers(),
             Map = GetCurrentMap(),
             TickStats = _tickTimeTracker.GetAndReset(),
-            Network = _networkCollector.Collect(),
+            IsHibernating = _isHibernating,
             Players = GetPlayersList(),
             Plugins = GetInstalledPlugins()
-        };
+        }, cancellationToken).ConfigureAwait(false);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        payload.CpuUsage = SystemMetrics.GetCpuUsage();
+        payload.MemoryInfo = SystemMetrics.GetMemoryInfo();
+        payload.Network = _networkCollector.Collect();
+        return payload;
+    }
+
+    // Called on the game thread by the engine; do not infer hibernation from player count.
+    internal void OnHibernationUpdate(bool isHibernating) => _isHibernating = isHibernating;
+
+    /// <summary>
+    /// Primes the network baseline on a background worker before the first report.
+    /// Must be serialized with GetReportPayload.
+    /// </summary>
+    public void ResetSystemCollection()
+    {
+        _networkCollector.Reset();
+        _networkCollector.Collect();
     }
 
     public static string? GetCurrentMap()

@@ -5,6 +5,11 @@ namespace RconixAgent.Protocol.Models;
 
 public sealed class ReportPayload
 {
+    // Unknown until the engine reports its state, e.g. after a hot reload.
+    [JsonPropertyName("is_hibernating")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public bool? IsHibernating { get; set; }
+
     [JsonPropertyName("cpu_usage")]
     public double CpuUsage { get; set; }
 

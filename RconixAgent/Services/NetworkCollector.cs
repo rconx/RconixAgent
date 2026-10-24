@@ -4,7 +4,7 @@ using RconixAgent.Protocol.Models;
 namespace RconixAgent.Services;
 
 /// <summary>
-/// Collects host/container interface byte deltas. Call on the main game thread.
+/// Collects host/container interface byte deltas. Calls must be serialized on the reporting worker.
 /// </summary>
 public sealed class NetworkCollector
 {

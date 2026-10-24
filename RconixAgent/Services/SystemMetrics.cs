@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Threading;
 using RconixAgent.Protocol.Models;
 
 namespace RconixAgent.Services;
@@ -9,6 +10,7 @@ namespace RconixAgent.Services;
 /// </summary>
 public static class SystemMetrics
 {
+    private static readonly Lock SampleLock = new();
     private static readonly Process CurrentProcess = Process.GetCurrentProcess();
     private static readonly int ProcessorCount = Math.Max(1, Environment.ProcessorCount);
 
@@ -44,6 +46,14 @@ public static class SystemMetrics
     /// Returns a value between 0.0 and 100.0.
     /// </summary>
     public static double GetCpuUsage()
+    {
+        lock (SampleLock)
+        {
+            return ReadCpuUsage();
+        }
+    }
+
+    private static double ReadCpuUsage()
     {
         try
         {
@@ -88,6 +98,14 @@ public static class SystemMetrics
     /// Returns current working set, private memory, and GC memory.
     /// </summary>
     public static MemoryInfo GetMemoryInfo()
+    {
+        lock (SampleLock)
+        {
+            return ReadMemoryInfo();
+        }
+    }
+
+    private static MemoryInfo ReadMemoryInfo()
     {
         try
         {

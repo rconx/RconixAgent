@@ -56,7 +56,7 @@ public sealed class ExecCommandHandler
         _plugin.Logger.LogInformation("Executing console command via agent: {Command}", commandToRun);
 
         // Game engine commands MUST execute on the server thread
-        Server.NextFrame(() =>
+        Server.NextWorldUpdate(() =>
         {
             ExecCommandResponse response;
             try

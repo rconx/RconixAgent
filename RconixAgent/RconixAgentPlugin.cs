@@ -1,5 +1,4 @@
 using System;
-using System.Threading.Tasks;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
@@ -36,8 +35,8 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         string gameDirectory = ResolveGameDirectory();
         StatsCollector statsCollector = new StatsCollector(this, Config, gameDirectory);
 
-        // Initialize WebSocket Client; the CONNECT payload requires the main game thread, so it is gathered on the next frame
-        _wsClient = new AgentWebSocketClient(Config, () => GatherOnNextFrame(statsCollector.GetConnectPayload), Logger);
+        // Initialize WebSocket Client; the CONNECT payload requires the main game thread, so it is gathered on the next world update (including during hibernation)
+        _wsClient = new AgentWebSocketClient(Config, statsCollector, Logger);
         MessageDispatcher messageDispatcher = new MessageDispatcher(
             new ExecCommandHandler(this, Config, _wsClient),
             new FileCommandHandler(this, Config, _wsClient, gameDirectory),
@@ -54,7 +53,7 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         new PlayerEventHandler(this, statsCollector, _wsClient).Register();
 
         // Start Periodic Reporting if configured; subscribes to connection events, so it must precede the client start
-        _periodicReportService = new PeriodicReportService(this, Config, statsCollector, _wsClient, Logger);
+        _periodicReportService = new PeriodicReportService(Config, statsCollector, _wsClient, Logger);
         _periodicReportService.Start();
 
         // Start WebSocket Client Connection; on server startup the game globals (map, max players, players, convars)
@@ -88,26 +87,6 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         _wsClient = null;
 
         Logger.LogInformation("RconixAgent unloaded.");
-    }
-
-    /// <summary>
-    /// Runs the given function on the main game thread during the next frame and returns its result.
-    /// </summary>
-    private static Task<T> GatherOnNextFrame<T>(Func<T> func)
-    {
-        TaskCompletionSource<T> tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Server.NextFrame(() =>
-        {
-            try
-            {
-                tcs.SetResult(func());
-            }
-            catch (Exception ex)
-            {
-                tcs.SetException(ex);
-            }
-        });
-        return tcs.Task;
     }
 
     /// <summary>

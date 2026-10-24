@@ -1,48 +1,39 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using CounterStrikeSharp.API;
-using CounterStrikeSharp.API.Core;
-using CounterStrikeSharp.API.Modules.Timers;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Config;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
-using Timer = CounterStrikeSharp.API.Modules.Timers.Timer;
 
 namespace RconixAgent.Services;
 
 /// <summary>
-/// Service that periodically collects server stats and sends REPORT messages to the WebSocket server.
-/// The first REPORT is sent one configured interval after registration; reporting stops on disconnect.
+/// Sends reports at the configured elapsed-time interval, starting after registration.
+/// Collection and sending run on timer threads; StatsCollector dispatches game-state reads.
 /// </summary>
 public sealed class PeriodicReportService : IDisposable
 {
-    private readonly BasePlugin _plugin;
     private readonly AgentConfig _config;
     private readonly StatsCollector _statsCollector;
     private readonly AgentWebSocketClient _wsClient;
     private readonly ILogger _logger;
-
+    private readonly SemaphoreSlim _collectionLock = new(1, 1);
     private Timer? _timer;
+    private CancellationTokenSource? _sessionCancellation;
+    private int _connectionVersion;
     private volatile bool _isDisposed;
 
-    public PeriodicReportService(
-        BasePlugin plugin,
-        AgentConfig config,
-        StatsCollector statsCollector,
-        AgentWebSocketClient wsClient,
-        ILogger logger)
+    public PeriodicReportService(AgentConfig config, StatsCollector statsCollector,
+        AgentWebSocketClient wsClient, ILogger logger)
     {
-        _plugin = plugin;
         _config = config;
         _statsCollector = statsCollector;
         _wsClient = wsClient;
         _logger = logger;
     }
 
-    // TODO: handle server hibernation
-    /// <summary>
-    /// Subscribes to connection events. Must be called before the WebSocket client is started.
-    /// </summary>
     public void Start()
     {
         if (_config.ReportIntervalSeconds <= 0)
@@ -55,10 +46,20 @@ public sealed class PeriodicReportService : IDisposable
         _wsClient.Disconnected += OnDisconnected;
     }
 
-    // Connection events are raised on background threads; timers and stats collection require the main game thread
-    private void OnRegistered(object? sender, EventArgs e) => Server.NextFrame(StartTimer);
+    private void OnRegistered(object? sender, EventArgs e) => QueueConnectionChange(StartTimer);
+    private void OnDisconnected(object? sender, EventArgs e) => QueueConnectionChange(StopTimer);
 
-    private void OnDisconnected(object? sender, EventArgs e) => Server.NextFrame(StopTimer);
+    private void QueueConnectionChange(Action callback)
+    {
+        int version = Interlocked.Increment(ref _connectionVersion);
+        Server.NextWorldUpdate(() =>
+        {
+            if (!_isDisposed && version == Volatile.Read(ref _connectionVersion))
+            {
+                callback();
+            }
+        });
+    }
 
     private void StartTimer()
     {
@@ -69,29 +70,70 @@ public sealed class PeriodicReportService : IDisposable
 
         StopTimer();
         _statsCollector.Reset();
-
-        // Timer callbacks run on the main game thread, so stats can be collected synchronously
-        _timer = _plugin.AddTimer(_config.ReportIntervalSeconds, SendReport, TimerFlags.REPEAT);
+        _sessionCancellation = new CancellationTokenSource();
+        CancellationToken token = _sessionCancellation.Token;
+        int version = Volatile.Read(ref _connectionVersion);
+        // Prime network counters off-thread, serialized with any previous session's collection.
+        Task baseline = Task.Run(async () =>
+        {
+            await _collectionLock.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                _statsCollector.ResetSystemCollection();
+            }
+            finally
+            {
+                _collectionLock.Release();
+            }
+        }, token);
+        TimeSpan interval = TimeSpan.FromSeconds(_config.ReportIntervalSeconds);
+        _timer = new Timer(state => _ = SendReportAsync(baseline, version, token), null, interval, interval);
     }
 
     private void StopTimer()
     {
-        _timer?.Kill();
+        _timer?.Dispose();
         _timer = null;
+        _sessionCancellation?.Cancel();
+        _sessionCancellation?.Dispose();
+        _sessionCancellation = null;
         _statsCollector.StopCollection();
     }
 
-    private void SendReport()
+    private async Task SendReportAsync(Task baseline, int version, CancellationToken token)
     {
-        if (!_wsClient.IsRegistered)
+        if (_isDisposed || !_wsClient.IsRegistered || version != Volatile.Read(ref _connectionVersion) ||
+            token.IsCancellationRequested || !baseline.IsCompleted)
         {
             return;
         }
 
         try
         {
-            ReportPayload payload = _statsCollector.GetReportPayload();
-            _wsClient.Send(MessageType.Report, payload);
+            // Skip a tick if collection or sending is still in progress; never queue a backlog.
+            if (!await _collectionLock.WaitAsync(0, token).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            try
+            {
+                await baseline.ConfigureAwait(false);
+                ReportPayload payload = await _statsCollector.GetReportPayload(token).ConfigureAwait(false);
+                if (version == Volatile.Read(ref _connectionVersion))
+                {
+                    await _wsClient.SendAsync(MessageType.Report, payload, token).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                _collectionLock.Release();
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Disconnect or unload cancelled this reporting session.
         }
         catch (Exception ex)
         {
