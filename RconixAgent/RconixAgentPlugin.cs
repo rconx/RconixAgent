@@ -37,7 +37,6 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         // Initialize WebSocket Client; the CONNECT payload requires the main game thread, so it is gathered on the next world update (including during hibernation)
         _wsClient = new AgentWebSocketClient(Config, statsCollector, Logger);
         MessageDispatcher messageDispatcher = new MessageDispatcher(
-            new FileCommandHandler(this, Config, _wsClient, gameDirectory),
             new PlayerCommandHandler(this),
             Logger);
 

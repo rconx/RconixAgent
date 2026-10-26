@@ -19,7 +19,4 @@ public class AgentConfig : BasePluginConfig
 
     [JsonPropertyName("ConnectResponseTimeoutSeconds")]
     public int ConnectResponseTimeoutSeconds { get; set; } = 10;
-
-    [JsonPropertyName("AllowedFileRoot")]
-    public string AllowedFileRoot { get; set; } = "";
 }

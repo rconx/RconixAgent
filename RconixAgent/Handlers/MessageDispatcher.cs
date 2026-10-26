@@ -8,16 +8,13 @@ namespace RconixAgent.Handlers;
 /// </summary>
 public sealed class MessageDispatcher
 {
-    private readonly FileCommandHandler _fileCommandHandler;
     private readonly PlayerCommandHandler _playerCommandHandler;
     private readonly ILogger _logger;
 
     public MessageDispatcher(
-        FileCommandHandler fileCommandHandler,
         PlayerCommandHandler playerCommandHandler,
         ILogger logger)
     {
-        _fileCommandHandler = fileCommandHandler;
         _playerCommandHandler = playerCommandHandler;
         _logger = logger;
     }
@@ -29,15 +26,6 @@ public sealed class MessageDispatcher
 
         switch (message.Type)
         {
-            case MessageType.Report:
-                _logger.LogDebug("Received REPORT response from server: {Body}", message.GetPayloadAsString());
-                break;
-            case MessageType.ListFiles:
-                _fileCommandHandler.HandleListFiles(message);
-                break;
-            case MessageType.ReadFile:
-                _fileCommandHandler.HandleReadFile(message);
-                break;
             case MessageType.KickPlayer:
                 _playerCommandHandler.HandleKickPlayer(message);
                 break;

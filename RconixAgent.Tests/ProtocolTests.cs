@@ -59,8 +59,8 @@ public class ProtocolTests
     {
         // "For the messages, that are sent from the server, negative ID will be used."
         short serverId = -105;
-        byte typeCode = (byte)MessageType.ListFiles;
-        byte[] rawPayload = Encoding.UTF8.GetBytes("{\"path\":\"csgo/cfg\"}");
+        byte typeCode = (byte)MessageType.KickPlayer;
+        byte[] rawPayload = Encoding.UTF8.GetBytes("{\"steam_id\":76561198000000000}");
 
         var serverMsg = new AgentMessage(serverId, typeCode, rawPayload);
         byte[] bytes = serverMsg.ToBytes();
@@ -68,23 +68,7 @@ public class ProtocolTests
         var deserialized = AgentMessage.FromBytes(bytes);
         Assert.Equal(serverId, deserialized.MessageId);
         Assert.True(deserialized.MessageId < 0);
-        Assert.Equal(MessageType.ListFiles, deserialized.Type);
-    }
-
-    [Fact]
-    public void Test_Binary_Payload_Serialization()
-    {
-        // For transmitting file content as raw byte array
-        short messageId = 999;
-        byte[] binaryData = new byte[] { 0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02, 0x03, 0x04 };
-
-        var msg = AgentMessage.CreateBinary(messageId, MessageType.ReadFile, binaryData);
-        byte[] serialized = msg.ToBytes();
-
-        var restored = AgentMessage.FromBytes(serialized);
-        Assert.Equal(messageId, restored.MessageId);
-        Assert.Equal(MessageType.ReadFile, restored.Type);
-        Assert.Equal(binaryData, restored.Payload);
+        Assert.Equal(MessageType.KickPlayer, deserialized.Type);
     }
 
     [Fact]

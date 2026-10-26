@@ -19,21 +19,19 @@ internal sealed class AgentConnection : IDisposable
     private readonly AgentWebSocketClient _client;
     private WebSocket? _socket;
     private TcpClient? _acceptedClient;
-    private short _messageId;
 
-    private AgentConnection(AgentConfig config, string root)
+    private AgentConnection(AgentConfig config)
     {
         _listener.Start();
         config.ServerUrl = $"ws://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/";
         _client = new AgentWebSocketClient(config,
             _ => Task.FromResult(new ConnectPayload { AuthToken = "test", AgentVersion = "test" }), NullLogger.Instance);
-        _client.Start(new MessageDispatcher(new FileCommandHandler(null!, config, _client, root),
-            NullLogger.Instance));
+        _client.Start(new MessageDispatcher(new PlayerCommandHandler(null!), NullLogger.Instance));
     }
 
-    public static async Task<AgentConnection> OpenAsync(AgentConfig config, string root)
+    public static async Task<AgentConnection> OpenAsync(AgentConfig config)
     {
-        AgentConnection connection = new(config, root);
+        AgentConnection connection = new(config);
         try
         {
             TcpClient tcp = await connection._listener.AcceptTcpClientAsync().WaitAsync(Timeout);
@@ -75,14 +73,6 @@ internal sealed class AgentConnection : IDisposable
         }
     }
 
-    public async Task<AgentMessage> RequestAsync<T>(MessageType type, T payload)
-    {
-        await SendAsync(AgentMessage.CreateJson(--_messageId, type, payload));
-        AgentMessage response = await ReceiveAsync();
-        Assert.Equal(_messageId, response.MessageId);
-        return response;
-    }
-
     public async Task SendAsync(AgentMessage message)
     {
         using CancellationTokenSource timeout = new(Timeout);
@@ -102,6 +92,16 @@ internal sealed class AgentConnection : IDisposable
             bytes.Write(buffer, 0, result.Count);
         } while (!result.EndOfMessage);
         return AgentMessage.FromBytes(bytes.ToArray());
+    }
+
+    /// <summary>
+    /// Completes the close handshake, which requires the agent's receive loop to still be running.
+    /// </summary>
+    public async Task CloseAsync()
+    {
+        using CancellationTokenSource timeout = new(Timeout);
+        await _socket!.CloseAsync(WebSocketCloseStatus.NormalClosure, "test", timeout.Token);
+        Assert.Equal(WebSocketState.Closed, _socket.State);
     }
 
     public void Dispose()

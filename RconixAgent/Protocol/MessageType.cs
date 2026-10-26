@@ -10,9 +10,6 @@ public enum MessageType : byte
     Report = 2,
     PlayerConnect = 3,
     PlayerDisconnect = 4,
-    ListFiles = 7,
-    ReadFile = 8,
-    ReadFileError = 9,
     PlayerChat = 11,
     KickPlayer = 12
 }

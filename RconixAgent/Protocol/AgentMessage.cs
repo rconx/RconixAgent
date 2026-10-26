@@ -124,14 +124,6 @@ public sealed class AgentMessage
         return new AgentMessage(messageId, type, jsonBytes);
     }
 
-    /// <summary>
-    /// Factory method to create an AgentMessage with raw binary payload.
-    /// </summary>
-    public static AgentMessage CreateBinary(short messageId, MessageType type, byte[] rawBytes)
-    {
-        return new AgentMessage(messageId, type, rawBytes);
-    }
-
     public static readonly JsonSerializerOptions DefaultJsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
