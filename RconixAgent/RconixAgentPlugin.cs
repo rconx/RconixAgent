@@ -43,6 +43,9 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         // Hook Player Connect & Disconnect Events
         new PlayerEventHandler(this, statsCollector, _wsClient).Register();
 
+        // Hook Player Chat Messages
+        new PlayerChatHandler(this, _wsClient).Register();
+
         // Start Periodic Reporting if configured; subscribes to connection events, so it must precede the client start
         _periodicReportService = new PeriodicReportService(Config, statsCollector, _wsClient, Logger);
         _periodicReportService.Start();

@@ -30,6 +30,14 @@ public static class PlayerUtils
         return player.SteamID != 0 ? player.SteamID.ToString(CultureInfo.InvariantCulture) : null;
     }
 
+    /// <summary>
+    /// Resolves the player's SteamID64 as a number. Returns 0 if it cannot be determined.
+    /// </summary>
+    public static ulong ResolveSteamId64(CCSPlayerController player)
+    {
+        return player.AuthorizedSteamID?.SteamId64 ?? player.SteamID;
+    }
+
     public static PlayerTeam ResolvePlayerTeam(CCSPlayerController player)
     {
         return player.Team switch
