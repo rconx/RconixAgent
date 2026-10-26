@@ -36,10 +36,13 @@ public class ConnectResponseTests
     }
 
     [Fact]
-    public void MissingErrorTypeDefaultsToGeneric()
+    public void MissingErrorTypeIsTreatedAsTransient()
     {
         ConnectResponse? response = JsonSerializer.Deserialize<ConnectResponse>("""{"success":false,"error":"Invalid authentication token"}""");
-        Assert.Equal(ConnectErrorType.Generic, response!.ErrorType);
+        Assert.Null(response!.ErrorType);
+        using AgentWebSocketClient client = CreateClient(new AgentConfig());
+        Assert.False(Handle(client, response));
+        Assert.False(Lifetime(client).IsCancellationRequested);
     }
 
     [Theory]
@@ -55,7 +58,9 @@ public class ConnectResponseTests
         using AgentWebSocketClient client = CreateClient(config);
         bool reconnectImmediately = Handle(client, new ConnectResponse
         {
-            ErrorType = ConnectErrorType.Redirect, RedirectUrl = redirect, Error = "Invalid authentication token"
+            ErrorType = ConnectErrorType.Redirect,
+            RedirectUrl = redirect,
+            Error = "Invalid authentication token"
         });
 
         Assert.Equal(accepted, reconnectImmediately);
@@ -168,7 +173,7 @@ public class ConnectResponseTests
     }
 
     private static AgentWebSocketClient CreateClient(AgentConfig config) => new(config,
-        () => Task.FromResult(new ConnectPayload { AuthToken = "test-token", AgentVersion = "test" }),
+        _ => Task.FromResult(new ConnectPayload { AuthToken = "test-token", AgentVersion = "test" }),
         NullLogger.Instance);
 
     private static bool Handle(AgentWebSocketClient client, ConnectResponse response) =>

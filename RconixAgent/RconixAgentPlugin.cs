@@ -19,7 +19,6 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
     public AgentConfig Config { get; set; } = new();
 
     private AgentWebSocketClient? _wsClient;
-    private ConsoleLogService? _consoleLogService;
     private PeriodicReportService? _periodicReportService;
 
     public void OnConfigParsed(AgentConfig config)
@@ -38,16 +37,8 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         // Initialize WebSocket Client; the CONNECT payload requires the main game thread, so it is gathered on the next world update (including during hibernation)
         _wsClient = new AgentWebSocketClient(Config, statsCollector, Logger);
         MessageDispatcher messageDispatcher = new MessageDispatcher(
-            new ExecCommandHandler(this, Config, _wsClient),
             new FileCommandHandler(this, Config, _wsClient, gameDirectory),
             Logger);
-
-        // Initialize and Start Console Log Streaming if enabled
-        if (Config.SendConsoleLogs)
-        {
-            _consoleLogService = new ConsoleLogService(_wsClient, Logger);
-            _consoleLogService.Start();
-        }
 
         // Hook Player Connect & Disconnect Events
         new PlayerEventHandler(this, statsCollector, _wsClient).Register();
@@ -77,10 +68,6 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         // Stop periodic reporting
         _periodicReportService?.Dispose();
         _periodicReportService = null;
-
-        // Stop console log capture
-        _consoleLogService?.Dispose();
-        _consoleLogService = null;
 
         // Disconnect WebSocket
         _wsClient?.Dispose();

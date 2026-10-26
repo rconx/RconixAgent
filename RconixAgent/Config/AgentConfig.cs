@@ -14,12 +14,6 @@ public class AgentConfig : BasePluginConfig
     [JsonPropertyName("ReportIntervalSeconds")]
     public int ReportIntervalSeconds { get; set; } = 60;
 
-    [JsonPropertyName("SendConsoleLogs")]
-    public bool SendConsoleLogs { get; set; } = true;
-
-    [JsonPropertyName("AllowRemoteExec")]
-    public bool AllowRemoteExec { get; set; } = true;
-
     [JsonPropertyName("ReconnectDelaySeconds")]
     public int ReconnectDelaySeconds { get; set; } = 5;
 

@@ -84,8 +84,6 @@ public sealed class StatsCollector
             Hostname = GetHostname(),
             ServerIp = GetServerIp(),
             Port = GetServerPort(),
-            SendConsoleLogs = _config.SendConsoleLogs,
-            AllowRemoteExec = _config.AllowRemoteExec,
             Players = GetPlayersList(),
             Plugins = GetInstalledPlugins()
         }, cancellationToken).ConfigureAwait(false);

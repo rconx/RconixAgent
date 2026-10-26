@@ -10,8 +10,6 @@ public enum MessageType : byte
     Report = 2,
     PlayerConnect = 3,
     PlayerDisconnect = 4,
-    ConsoleLog = 5,
-    ExecCommand = 6,
     ListFiles = 7,
     ReadFile = 8,
     ReadFileError = 9
