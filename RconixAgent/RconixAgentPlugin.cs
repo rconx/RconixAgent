@@ -38,6 +38,7 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         _wsClient = new AgentWebSocketClient(Config, statsCollector, Logger);
         MessageDispatcher messageDispatcher = new MessageDispatcher(
             new FileCommandHandler(this, Config, _wsClient, gameDirectory),
+            new PlayerCommandHandler(this),
             Logger);
 
         // Hook Player Connect & Disconnect Events

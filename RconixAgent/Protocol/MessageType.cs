@@ -13,5 +13,6 @@ public enum MessageType : byte
     ListFiles = 7,
     ReadFile = 8,
     ReadFileError = 9,
-    PlayerChat = 11
+    PlayerChat = 11,
+    KickPlayer = 12
 }

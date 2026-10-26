@@ -9,13 +9,16 @@ namespace RconixAgent.Handlers;
 public sealed class MessageDispatcher
 {
     private readonly FileCommandHandler _fileCommandHandler;
+    private readonly PlayerCommandHandler _playerCommandHandler;
     private readonly ILogger _logger;
 
     public MessageDispatcher(
         FileCommandHandler fileCommandHandler,
+        PlayerCommandHandler playerCommandHandler,
         ILogger logger)
     {
         _fileCommandHandler = fileCommandHandler;
+        _playerCommandHandler = playerCommandHandler;
         _logger = logger;
     }
 
@@ -34,6 +37,9 @@ public sealed class MessageDispatcher
                 break;
             case MessageType.ReadFile:
                 _fileCommandHandler.HandleReadFile(message);
+                break;
+            case MessageType.KickPlayer:
+                _playerCommandHandler.HandleKickPlayer(message);
                 break;
             default:
                 _logger.LogWarning("No handler registered for message type {Type} ({TypeCode})", message.Type, message.TypeCode);
