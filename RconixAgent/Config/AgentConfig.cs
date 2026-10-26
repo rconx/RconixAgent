@@ -3,20 +3,62 @@ using CounterStrikeSharp.API.Core;
 
 namespace RconixAgent.Config;
 
+/// <summary>
+/// Only <see cref="AuthToken"/> is written to the generated config file; the remaining settings are optional overrides
+/// that fall back to their defaults when absent from the file.
+/// </summary>
 public class AgentConfig : BasePluginConfig
 {
-    [JsonPropertyName("ServerUrl")]
-    public string ServerUrl { get; set; } = "ws://localhost:8080/cs2/cssharp";
+    public const string PlaceholderAuthToken = "CHANGE_ME_AGENT_AUTH_TOKEN";
 
     [JsonPropertyName("AuthToken")]
-    public string AuthToken { get; set; } = "CHANGE_ME_AGENT_AUTH_TOKEN";
+    public string AuthToken { get; set; } = PlaceholderAuthToken;
+
+    [JsonPropertyName("ServerUrl")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ServerUrlOverride { get; set; }
 
     [JsonPropertyName("ReportIntervalSeconds")]
-    public int ReportIntervalSeconds { get; set; } = 60;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ReportIntervalSecondsOverride { get; set; }
 
     [JsonPropertyName("ReconnectDelaySeconds")]
-    public int ReconnectDelaySeconds { get; set; } = 5;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ReconnectDelaySecondsOverride { get; set; }
 
     [JsonPropertyName("ConnectResponseTimeoutSeconds")]
-    public int ConnectResponseTimeoutSeconds { get; set; } = 10;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ConnectResponseTimeoutSecondsOverride { get; set; }
+
+    [JsonIgnore]
+    public string ServerUrl
+    {
+        get => ServerUrlOverride ?? "ws://localhost:8080/cs2/cssharp";
+        set => ServerUrlOverride = value;
+    }
+
+    [JsonIgnore]
+    public int ReportIntervalSeconds
+    {
+        get => ReportIntervalSecondsOverride ?? 60;
+        set => ReportIntervalSecondsOverride = value;
+    }
+
+    [JsonIgnore]
+    public int ReconnectDelaySeconds
+    {
+        get => ReconnectDelaySecondsOverride ?? 5;
+        set => ReconnectDelaySecondsOverride = value;
+    }
+
+    [JsonIgnore]
+    public int ConnectResponseTimeoutSeconds
+    {
+        get => ConnectResponseTimeoutSecondsOverride ?? 10;
+        set => ConnectResponseTimeoutSecondsOverride = value;
+    }
+
+    [JsonIgnore]
+    public bool IsAuthTokenConfigured =>
+        !string.IsNullOrWhiteSpace(AuthToken) && AuthToken != PlaceholderAuthToken;
 }

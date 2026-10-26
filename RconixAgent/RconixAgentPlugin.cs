@@ -30,6 +30,17 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
     {
         Logger.LogInformation("Initializing RconixAgent (v{Version})...", ModuleVersion);
 
+        if (!Config.IsAuthTokenConfigured)
+        {
+            Logger.LogError(
+                "RconixAgent is not connected: no auth token configured.\n" +
+                "Set up the agent:\n" +
+                "  1. Get an auth token for your server at https://rconix.gg\n" +
+                "  2. Paste it into the \"AuthToken\" field of addons/counterstrikesharp/configs/plugins/RconixAgent/RconixAgent.json\n" +
+                "  3. Run 'css_plugins reload RconixAgent' or restart the server");
+            return;
+        }
+
         // Initialize Services
         string gameDirectory = ResolveGameDirectory();
         StatsCollector statsCollector = new StatsCollector(this, Config, gameDirectory);

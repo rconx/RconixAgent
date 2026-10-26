@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using RconixAgent.Config;
 using RconixAgent.Services;
@@ -15,6 +16,17 @@ public class ConfigAndSecurityTests
         AgentConfig config = new();
         Assert.Equal("ws://localhost:8080/cs2/cssharp", config.ServerUrl);
         Assert.Equal(60, config.ReportIntervalSeconds);
+    }
+
+    [Fact]
+    public void GeneratedConfigContainsOnlyAuthTokenAndVersion()
+    {
+        AgentConfig config = new();
+        using JsonDocument serialized = JsonDocument.Parse(JsonSerializer.Serialize(config));
+        Assert.Equal(["AuthToken", "ConfigVersion"],
+            serialized.RootElement.EnumerateObject().Select(p => p.Name).Order().ToArray());
+        Assert.Equal(AgentConfig.PlaceholderAuthToken, serialized.RootElement.GetProperty("AuthToken").GetString());
+        Assert.False(config.IsAuthTokenConfigured);
     }
 
     [Fact]
