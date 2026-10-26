@@ -26,7 +26,7 @@ public class ConnectResponseTests
     [InlineData(ConnectErrorType.Redirect, "REDIRECT")]
     [InlineData(ConnectErrorType.AlreadyAuthenticated, "ALREADY_AUTHENTICATED")]
     [InlineData(ConnectErrorType.InvalidToken, "INVALID_TOKEN")]
-    public void ErrorTypeUsesProtocolNames(ConnectErrorType errorType, string wireName)
+    public void ErrorTypeUsesProtocolNames(string errorType, string wireName)
     {
         ConnectResponse response = new() { ErrorType = errorType };
         string json = JsonSerializer.Serialize(response);
@@ -78,12 +78,31 @@ public class ConnectResponseTests
     [InlineData(ConnectErrorType.Generic, "Invalid authentication token", false)]
     [InlineData(ConnectErrorType.Generic, "Internal server error", false)]
     [InlineData(ConnectErrorType.Generic, null, false)]
-    public void OnlyAuthenticationErrorTypesCancelLifetime(ConnectErrorType errorType, string? error, bool permanent)
+    public void OnlyAuthenticationErrorTypesCancelLifetime(string errorType, string? error, bool permanent)
     {
         using AgentWebSocketClient client = CreateClient(new AgentConfig());
         Assert.False(Handle(client, new ConnectResponse { ErrorType = errorType, Error = error }));
         Assert.Equal(permanent, Lifetime(client).IsCancellationRequested);
         Assert.False(client.IsRegistered);
+    }
+
+    [Fact]
+    public void UnknownErrorTypeIsTreatedAsTransient()
+    {
+        ConnectResponse? response = JsonSerializer.Deserialize<ConnectResponse>("""{"success":false,"error_type":"RATE_LIMITED","new_field":{"nested":[1,2]}}""");
+        Assert.Equal("RATE_LIMITED", response!.ErrorType);
+        using AgentWebSocketClient client = CreateClient(new AgentConfig());
+        Assert.False(Handle(client, response));
+        Assert.False(Lifetime(client).IsCancellationRequested);
+        Assert.False(client.IsRegistered);
+    }
+
+    [Fact]
+    public void SuccessWithUnknownErrorTypeRegisters()
+    {
+        using AgentWebSocketClient client = CreateClient(new AgentConfig());
+        Handle(client, new ConnectResponse { Success = true, ErrorType = "SOMETHING_NEW" });
+        Assert.True(client.IsRegistered);
     }
 
     [Fact]

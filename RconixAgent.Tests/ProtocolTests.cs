@@ -29,6 +29,20 @@ public class ProtocolTests
         Assert.Equal(payload.MemoryInfo.TotalMemory, message.GetPayloadAsJson<ReportPayload>()!.MemoryInfo.TotalMemory);
     }
 
+    [Theory]
+    [InlineData("\"BANNED\"", KickReason.BANNED)]
+    [InlineData("\"TEMP_BAN\"", "TEMP_BAN")]
+    [InlineData("null", null)]
+    public void KickRequestKeepsReasonAsSentByServer(string reason, string? expected)
+    {
+        AgentMessage message = new(-1, MessageType.KickPlayer,
+            Encoding.UTF8.GetBytes($$$"""{"steam_id":76561198000000000,"reason":{{{reason}}},"duration":{"minutes":5}}"""));
+        KickPlayerRequest? request = message.GetPayloadAsJsonSafe<KickPlayerRequest>();
+        Assert.NotNull(request);
+        Assert.Equal(76561198000000000UL, request.SteamId);
+        Assert.Equal(expected, request.Reason);
+    }
+
     [Fact]
     public void Test_Header_Layout_And_Endianness()
     {

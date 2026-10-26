@@ -8,5 +8,5 @@ public sealed class KickPlayerRequest
     public ulong SteamId { get; set; }
 
     [JsonPropertyName("reason")]
-    public KickReason Reason { get; set; }
+    public string? Reason { get; set; }
 }

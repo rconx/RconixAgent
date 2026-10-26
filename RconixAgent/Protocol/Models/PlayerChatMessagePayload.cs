@@ -11,10 +11,10 @@ public sealed class PlayerChatMessagePayload
     public string? Nickname { get; set; }
 
     [JsonPropertyName("team")]
-    public PlayerTeam Team { get; set; }
+    public string Team { get; set; } = PlayerTeam.NONE;
 
     [JsonPropertyName("chat_type")]
-    public PlayerChatType ChatType { get; set; }
+    public string ChatType { get; set; } = PlayerChatType.ALL;
 
     [JsonPropertyName("message")]
     public required string Message { get; set; }

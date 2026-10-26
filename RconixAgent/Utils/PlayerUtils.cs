@@ -38,7 +38,7 @@ public static class PlayerUtils
         return player.AuthorizedSteamID?.SteamId64 ?? player.SteamID;
     }
 
-    public static PlayerTeam ResolvePlayerTeam(CCSPlayerController player)
+    public static string ResolvePlayerTeam(CCSPlayerController player)
     {
         return player.Team switch
         {

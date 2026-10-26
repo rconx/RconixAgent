@@ -1,9 +1,7 @@
-using System.Text.Json.Serialization;
 namespace RconixAgent.Protocol.Models;
 
-[JsonConverter(typeof(JsonStringEnumConverter<PlayerChatType>))]
-public enum PlayerChatType
+public static class PlayerChatType
 {
-    ALL,
-    TEAM
+    public const string ALL = "ALL";
+    public const string TEAM = "TEAM";
 }

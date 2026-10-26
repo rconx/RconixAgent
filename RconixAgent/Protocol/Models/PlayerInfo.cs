@@ -28,7 +28,7 @@ public sealed class PlayerInfo
     public int Deaths { get; set; }
 
     [JsonPropertyName("team")]
-    public required PlayerTeam Team { get; set; }
+    public required string Team { get; set; }
 
     [JsonPropertyName("ip_address")]
     public string? IpAddress { get; set; }

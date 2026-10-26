@@ -32,7 +32,7 @@ public sealed class PlayerCommandHandler
         Server.NextWorldUpdate(() => KickPlayer(req.SteamId, req.Reason));
     }
 
-    private void KickPlayer(ulong steamId, KickReason reason)
+    private void KickPlayer(ulong steamId, string? reason)
     {
         CCSPlayerController? player = Utilities.GetPlayerFromSteamId64(steamId);
         if (player == null || !player.IsValid)
@@ -41,18 +41,26 @@ public sealed class PlayerCommandHandler
             return;
         }
 
-        player.Disconnect(ToDisconnectionReason(reason));
+        NetworkDisconnectionReason? disconnectionReason = ToDisconnectionReason(reason);
+        player.Disconnect(disconnectionReason ?? NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED);
 
-        _plugin.Logger.LogInformation("Kicked player {SteamId}. Reason: {Reason}", steamId, reason);
+        if (disconnectionReason.HasValue)
+        {
+            _plugin.Logger.LogInformation("Kicked player {SteamId}. Reason: {Reason}", steamId, reason);
+        }
+        else
+        {
+            _plugin.Logger.LogWarning("Kicked player {SteamId} due to reason: {Reason} (the reason is unknown, you might want to update the agent)", steamId, reason);
+        }
     }
 
-    private static NetworkDisconnectionReason ToDisconnectionReason(KickReason reason)
+    private static NetworkDisconnectionReason? ToDisconnectionReason(string? reason)
     {
         return reason switch
         {
             KickReason.KICKED => NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED,
             KickReason.BANNED => NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKBANADDED,
-            _ => NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED
+            _ => null
         };
     }
 }

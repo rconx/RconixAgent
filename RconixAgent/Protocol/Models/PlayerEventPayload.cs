@@ -21,7 +21,7 @@ public sealed class PlayerConnectedEventPayload
     public uint Ping { get; set; }
 
     [JsonPropertyName("team")]
-    public PlayerTeam Team { get; set; }
+    public string Team { get; set; } = PlayerTeam.NONE;
 
     [JsonPropertyName("reason")]
     public string? Reason { get; set; }

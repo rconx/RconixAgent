@@ -1,16 +1,9 @@
-using System.Text.Json.Serialization;
-
 namespace RconixAgent.Protocol.Models;
 
-[JsonConverter(typeof(JsonStringEnumConverter<ConnectErrorType>))]
-public enum ConnectErrorType
+public static class ConnectErrorType
 {
-    [JsonStringEnumMemberName("GENERIC")]
-    Generic,
-    [JsonStringEnumMemberName("REDIRECT")]
-    Redirect,
-    [JsonStringEnumMemberName("ALREADY_AUTHENTICATED")]
-    AlreadyAuthenticated,
-    [JsonStringEnumMemberName("INVALID_TOKEN")]
-    InvalidToken
+    public const string Generic = "GENERIC";
+    public const string Redirect = "REDIRECT";
+    public const string AlreadyAuthenticated = "ALREADY_AUTHENTICATED";
+    public const string InvalidToken = "INVALID_TOKEN";
 }

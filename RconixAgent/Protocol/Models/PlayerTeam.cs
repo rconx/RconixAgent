@@ -1,11 +1,9 @@
-using System.Text.Json.Serialization;
 namespace RconixAgent.Protocol.Models;
 
-[JsonConverter(typeof(JsonStringEnumConverter<PlayerTeam>))]
-public enum PlayerTeam
+public static class PlayerTeam
 {
-    NONE,
-    SPECTATOR,
-    T,
-    CT
+    public const string NONE = "NONE";
+    public const string SPECTATOR = "SPECTATOR";
+    public const string T = "T";
+    public const string CT = "CT";
 }

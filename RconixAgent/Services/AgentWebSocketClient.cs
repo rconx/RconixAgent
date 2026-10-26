@@ -229,7 +229,7 @@ public sealed class AgentWebSocketClient : IDisposable
             _logger.LogInformation("Agent registered with server");
             RaiseEvent(Registered, nameof(Registered));
         }
-        else if (response.ErrorType == ConnectErrorType.Redirect)
+        else if (response.ErrorType is ConnectErrorType.Redirect)
         {
             if (Uri.TryCreate(response.RedirectUrl, UriKind.Absolute, out Uri? redirectUri))
             {
@@ -258,13 +258,25 @@ public sealed class AgentWebSocketClient : IDisposable
         }
         else
         {
-            // Generic backend errors must not disable the agent.
-            _logger.LogWarning("CONNECT failed: {Error}. Retrying after reconnect.", response.Error);
-            ScheduleTimer(_connectRetryTimer, Timeout.InfiniteTimeSpan);
-            _webSocket?.Abort();
+            RetryAfterConnectFailure(response);
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Generic and unknown backend errors must not disable the agent.
+    /// </summary>
+    private void RetryAfterConnectFailure(ConnectResponse response)
+    {
+        if (response.ErrorType is not (null or ConnectErrorType.Generic))
+        {
+            _logger.LogWarning("Unknown CONNECT error type: {ErrorType} (the error type is unknown, you might want to update the agent)", response.ErrorType);
+        }
+
+        _logger.LogWarning("CONNECT failed: {Error}. Retrying after reconnect.", response.Error);
+        ScheduleTimer(_connectRetryTimer, Timeout.InfiniteTimeSpan);
+        _webSocket?.Abort();
     }
 
     /// <summary>

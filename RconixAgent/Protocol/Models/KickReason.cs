@@ -1,9 +1,7 @@
-using System.Text.Json.Serialization;
 namespace RconixAgent.Protocol.Models;
 
-[JsonConverter(typeof(JsonStringEnumConverter<KickReason>))]
-public enum KickReason
+public static class KickReason
 {
-    KICKED,
-    BANNED
+    public const string KICKED = "KICKED";
+    public const string BANNED = "BANNED";
 }
