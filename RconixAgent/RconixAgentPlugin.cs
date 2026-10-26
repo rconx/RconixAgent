@@ -50,16 +50,8 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         _periodicReportService = new PeriodicReportService(Config, statsCollector, _wsClient, Logger);
         _periodicReportService.Start();
 
-        // Start WebSocket Client Connection; on server startup the game globals (map, max players, players, convars)
-        // are not initialized until the first map loads, so connecting is deferred until then
-        if (hotReload)
-        {
-            _wsClient.Start(messageDispatcher);
-        }
-        else
-        {
-            RegisterListener<Listeners.OnMapStart>(_ => _wsClient?.Start(messageDispatcher));
-        }
+        // Start WebSocket Client Connection; the CONNECT message is held until the first map loads
+        _wsClient.Start(messageDispatcher);
 
         Logger.LogInformation("RconixAgent successfully loaded. Target Server URL: {Url}", Config.ServerUrl);
     }

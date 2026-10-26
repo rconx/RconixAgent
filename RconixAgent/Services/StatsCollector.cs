@@ -31,18 +31,28 @@ public sealed class StatsCollector
     private readonly NetworkCollector _networkCollector;
     private readonly Action<Action> _nextWorldUpdate;
     private bool? _isHibernating;
+    // Completed once game globals (map, max players, players, convars) are initialized by the first map load
+    private readonly TaskCompletionSource _mapLoaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly ConcurrentDictionary<int, long> _playerConnectTimes = new();
 
     public StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory)
-        : this(plugin, config, gameDirectory, new TickTimeTracker(), new NetworkCollector())
+        : this(plugin, config, gameDirectory, new TickTimeTracker(), new NetworkCollector(),
+            isMapLoaded: !string.IsNullOrEmpty(GetCurrentMap()))
     {
         _tickTimeTracker.Register(plugin);
         plugin.RegisterListener<Listeners.OnServerHibernationUpdate>(OnHibernationUpdate);
+        plugin.RegisterListener<Listeners.OnMapStart>(OnMapStart);
     }
 
     internal StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory,
-        TickTimeTracker tickTimeTracker, NetworkCollector networkCollector, Action<Action>? nextWorldUpdate = null)
+        TickTimeTracker tickTimeTracker, NetworkCollector networkCollector, Action<Action>? nextWorldUpdate = null,
+        bool isMapLoaded = true)
     {
+        if (isMapLoaded)
+        {
+            _mapLoaded.SetResult();
+        }
+
         _plugin = plugin;
         _config = config;
         _gameDirectory = gameDirectory;
@@ -68,11 +78,13 @@ public sealed class StatsCollector
     }
 
     /// <summary>
-    /// Returns a complete CONNECT payload. Call from a background thread;
-    /// game-state reads are dispatched to the next world update, including during hibernation.
+    /// Returns a complete CONNECT payload. Call from a background thread; waits for the first map load,
+    /// then game-state reads are dispatched to the next world update, including during hibernation.
     /// </summary>
     public async Task<ConnectPayload> GetConnectPayload(CancellationToken cancellationToken = default)
     {
+        await _mapLoaded.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+
         ConnectPayload payload = await OnGameThread(() => new ConnectPayload
         {
             AuthToken = _config.AuthToken,
@@ -160,6 +172,8 @@ public sealed class StatsCollector
 
     // Called on the game thread by the engine; do not infer hibernation from player count.
     internal void OnHibernationUpdate(bool isHibernating) => _isHibernating = isHibernating;
+
+    internal void OnMapStart(string mapName) => _mapLoaded.TrySetResult();
 
     /// <summary>
     /// Primes the network baseline on a background worker before the first report.

@@ -90,6 +90,25 @@ public class ReportCollectionTests
     }
 
     [Fact]
+    public async Task ConnectPayloadWaitsForFirstMapLoad()
+    {
+        Queue<Action> worldUpdates = new();
+        StatsCollector stats = new(null!, new AgentConfig(), "", new TickTimeTracker(), new NetworkCollector(),
+            worldUpdates.Enqueue, isMapLoaded: false);
+        Task<ConnectPayload> pending = stats.GetConnectPayload();
+        await Task.Delay(50);
+        Assert.Empty(worldUpdates);
+
+        stats.OnMapStart("de_dust2");
+        while (worldUpdates.Count == 0)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.False(pending.IsCompleted);
+    }
+
+    [Fact]
     public async Task GameThreadFailureReachesConnectCaller()
     {
         Queue<Action> worldUpdates = new();
