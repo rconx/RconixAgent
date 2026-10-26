@@ -60,5 +60,5 @@ public class AgentConfig : BasePluginConfig
 
     [JsonIgnore]
     public bool IsAuthTokenConfigured =>
-        !string.IsNullOrWhiteSpace(AuthToken) && AuthToken != PlaceholderAuthToken;
+        !string.IsNullOrWhiteSpace(AuthToken) && !string.Equals(AuthToken, PlaceholderAuthToken, StringComparison.Ordinal);
 }

@@ -35,9 +35,6 @@ public sealed class PlayerDisconnectedEventPayload
     [JsonPropertyName("slot")]
     public int Slot { get; set; }
 
-    [JsonPropertyName("steam_id")]
-    public string? SteamId { get; set; }
-
     [JsonPropertyName("reason")]
     public int Reason { get; set; }
 

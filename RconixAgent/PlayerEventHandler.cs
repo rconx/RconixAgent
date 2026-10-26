@@ -37,7 +37,8 @@ public sealed class PlayerEventHandler
         }
 
         int slot = player.Slot;
-        _statsCollector.RecordPlayerConnected(slot);
+        long connectedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        _statsCollector.RecordPlayerConnected(slot, connectedAt);
 
         PlayerConnectedEventPayload eventPayload = new PlayerConnectedEventPayload
         {
@@ -47,7 +48,7 @@ public sealed class PlayerEventHandler
             IpAddress = player.IpAddress,
             Ping = player.Ping,
             Team = PlayerUtils.ResolvePlayerTeam(player),
-            Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+            Timestamp = connectedAt
         };
         _wsClient.Send(MessageType.PlayerConnect, eventPayload);
 
@@ -57,14 +58,13 @@ public sealed class PlayerEventHandler
     private HookResult OnPlayerDisconnect(EventPlayerDisconnect @event, GameEventInfo info)
     {
         CCSPlayerController? player = @event.Userid;
-        int slot = player != null && player.IsValid ? player.Slot : @event.Playerid;
+        int slot = player != null && player.IsValid ? player.Slot : @event.Get<int>("userid");
 
         _statsCollector.RecordPlayerDisconnected(slot);
 
         PlayerDisconnectedEventPayload eventPayload = new PlayerDisconnectedEventPayload
         {
             Slot = slot,
-            SteamId = PlayerUtils.ResolveSteamId(player),
             Reason = @event.Reason,
             Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         };
