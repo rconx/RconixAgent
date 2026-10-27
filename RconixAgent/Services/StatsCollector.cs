@@ -64,9 +64,9 @@ public sealed class StatsCollector
     /// <summary>
     /// Records player connection time.
     /// </summary>
-    public void RecordPlayerConnected(int slot)
+    public void RecordPlayerConnected(int slot, long connectedAt)
     {
-        _playerConnectTimes[slot] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        _playerConnectTimes[slot] = connectedAt;
     }
 
     /// <summary>

@@ -18,7 +18,6 @@ public class DisconnectReasonTests
         PlayerDisconnectedEventPayload payload = new()
         {
             Slot = 7,
-            SteamId = "76561198000000001",
             Reason = reason,
             Timestamp = 1792300000000
         };
@@ -31,7 +30,7 @@ public class DisconnectReasonTests
         Assert.Equal(reason, value.GetInt32());
         Assert.Equal(MessageType.PlayerDisconnect, restored.Type);
         Assert.Equal(7, json.RootElement.GetProperty("slot").GetInt32());
-        Assert.Equal(payload.SteamId, json.RootElement.GetProperty("steam_id").GetString());
+        Assert.False(json.RootElement.TryGetProperty("steam_id", out _));
         Assert.Equal(payload.Timestamp, json.RootElement.GetProperty("timestamp").GetInt64());
         Assert.Equal(reason, restored.GetPayloadAsJson<PlayerDisconnectedEventPayload>()?.Reason);
     }
