@@ -43,7 +43,7 @@ public sealed class PlayerChatHandler
 
         PlayerChatMessagePayload payload = new PlayerChatMessagePayload
         {
-            SteamId = PlayerUtils.ResolveSteamId64(player),
+            SteamId = PlayerUtils.ResolveSteamId(player),
             Nickname = player.PlayerName,
             Team = PlayerUtils.ResolvePlayerTeam(player),
             ChatType = @event.Teamonly ? PlayerChatType.TEAM : PlayerChatType.ALL,

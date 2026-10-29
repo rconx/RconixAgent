@@ -10,7 +10,10 @@ public sealed class PlayerInfo
     public string? Nickname { get; set; }
 
     [JsonPropertyName("steam_id")]
-    public string? SteamId { get; set; }
+    public ulong SteamId { get; set; }
+
+    [JsonPropertyName("is_bot")]
+    public bool IsBot { get; set; }
 
     [JsonPropertyName("ping")]
     public uint Ping { get; set; }

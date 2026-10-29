@@ -108,11 +108,18 @@ public class ProtocolTests
                 {
                     Slot = 0,
                     Nickname = "PlayerOne",
-                    SteamId = "76561198000000000",
+                    SteamId = 76561198000000000UL,
                     Ping = 25,
                     Kills = 10,
                     Deaths = 3,
                     Team = PlayerTeam.CT
+                },
+                new PlayerInfo
+                {
+                    Slot = 1,
+                    Nickname = "Albert",
+                    IsBot = true,
+                    Team = PlayerTeam.T
                 }
             },
             Plugins = new List<PluginInfo>()
@@ -145,7 +152,12 @@ public class ProtocolTests
         Assert.Equal("2.0.0-dev+1313", restoredPayload.MetamodVersion);
         Assert.Equal("de_mirage", restoredPayload.Map);
         Assert.Equal(8L * 1024 * 1024 * 1024, restoredPayload.MemoryInfo.TotalMemory);
-        Assert.Single(restoredPayload.Players);
+        JsonElement players = json.RootElement.GetProperty("players");
+        Assert.Equal(76561198000000000UL, players[0].GetProperty("steam_id").GetUInt64());
+        Assert.False(players[0].GetProperty("is_bot").GetBoolean());
+        Assert.Equal(0UL, players[1].GetProperty("steam_id").GetUInt64());
+        Assert.True(players[1].GetProperty("is_bot").GetBoolean());
+        Assert.Equal(2, restoredPayload.Players.Count);
         Assert.Equal("PlayerOne", restoredPayload.Players[0].Nickname);
         Assert.Equal(PlayerTeam.CT, restoredPayload.Players[0].Team);
         Assert.Single(restoredPayload.Plugins);

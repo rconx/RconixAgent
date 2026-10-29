@@ -45,6 +45,7 @@ public sealed class PlayerEventHandler
             Slot = slot,
             Nickname = player.PlayerName,
             SteamId = PlayerUtils.ResolveSteamId(player),
+            IsBot = player.IsBot,
             IpAddress = player.IpAddress,
             Ping = player.Ping,
             Team = PlayerUtils.ResolvePlayerTeam(player),
