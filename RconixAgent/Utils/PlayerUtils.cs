@@ -1,4 +1,3 @@
-using System.Globalization;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
 using RconixAgent.Protocol.Models;
@@ -8,33 +7,15 @@ namespace RconixAgent.Utils;
 public static class PlayerUtils
 {
     /// <summary>
-    /// Resolves the player's SteamID64 as a string. Returns "BOT" for bots and "UNKNOWN" if it cannot be determined.
+    /// Resolves the player's SteamID64. Returns 0 for bots and if it cannot be determined.
     /// </summary>
-    public static string? ResolveSteamId(CCSPlayerController? player)
+    public static ulong ResolveSteamId(CCSPlayerController player)
     {
-        if (player == null || !player.IsValid)
-        {
-            return null;
-        }
-
         if (player.IsBot)
         {
-            return "BOT";
+            return 0;
         }
 
-        if (player.AuthorizedSteamID != null)
-        {
-            return player.AuthorizedSteamID.SteamId64.ToString(CultureInfo.InvariantCulture);
-        }
-
-        return player.SteamID != 0 ? player.SteamID.ToString(CultureInfo.InvariantCulture) : null;
-    }
-
-    /// <summary>
-    /// Resolves the player's SteamID64 as a number. Returns 0 if it cannot be determined.
-    /// </summary>
-    public static ulong ResolveSteamId64(CCSPlayerController player)
-    {
         return player.AuthorizedSteamID?.SteamId64 ?? player.SteamID;
     }
 

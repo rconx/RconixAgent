@@ -385,6 +385,7 @@ public sealed class StatsCollector
                     Slot = controller.Slot,
                     Nickname = controller.PlayerName,
                     SteamId = PlayerUtils.ResolveSteamId(controller),
+                    IsBot = controller.IsBot,
                     Ping = controller.Ping,
                     ConnectedAt = connectedAt,
                     Kills = kills,
