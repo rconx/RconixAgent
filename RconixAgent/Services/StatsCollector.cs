@@ -158,6 +158,7 @@ public sealed class StatsCollector
             MaxPlayersLimit = GetMaxPlayers(),
             Map = GetCurrentMap(),
             TickStats = _tickTimeTracker.GetAndReset(),
+            Round = RoundUtils.GetCurrentRound(),
             IsHibernating = _isHibernating,
             Players = GetPlayersList(),
             Plugins = GetInstalledPlugins()

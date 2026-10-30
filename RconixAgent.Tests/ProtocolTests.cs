@@ -29,6 +29,33 @@ public class ProtocolTests
         Assert.Equal(payload.MemoryInfo.TotalMemory, message.GetPayloadAsJson<ReportPayload>()!.MemoryInfo.TotalMemory);
     }
 
+    [Fact]
+    public void ReportSerializesRoundInProgressWithTeamScores()
+    {
+        ReportPayload payload = new()
+        {
+            Round = RoundInfo.FromRoundsPlayed(12, 7, 5),
+            Players = [],
+            Plugins = []
+        };
+        AgentMessage message = AgentMessage.CreateJson(1, MessageType.Report, payload);
+
+        using JsonDocument json = JsonDocument.Parse(message.Payload);
+        JsonElement round = json.RootElement.GetProperty("round");
+        Assert.Equal(13, round.GetProperty("number").GetInt32());
+        Assert.Equal(7, round.GetProperty("ct_score").GetInt32());
+        Assert.Equal(5, round.GetProperty("t_score").GetInt32());
+    }
+
+    [Fact]
+    public void RoundStartIsSentAsItsOwnMessageType()
+    {
+        AgentMessage message = AgentMessage.CreateJson(1, MessageType.RoundStart, RoundInfo.FromRoundsPlayed(0, 0, 0));
+
+        Assert.Equal(13, message.TypeCode);
+        Assert.Equal("{\"number\":1,\"ct_score\":0,\"t_score\":0}", Encoding.UTF8.GetString(message.Payload));
+    }
+
     [Theory]
     [InlineData("\"BANNED\"", KickReason.BANNED)]
     [InlineData("\"TEMP_BAN\"", "TEMP_BAN")]
