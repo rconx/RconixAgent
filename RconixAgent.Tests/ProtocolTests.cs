@@ -96,21 +96,6 @@ public class ProtocolTests
     }
 
     [Fact]
-    public void ReceivedMessageIdsRejectRepeatsOnlyWithinTheWindow()
-    {
-        ReceivedMessageIds ids = new ReceivedMessageIds();
-        Assert.True(ids.Add(-1));
-        Assert.False(ids.Add(-1));
-
-        for (int id = -2; id >= -1 - ReceivedMessageIds.Window; id--)
-        {
-            Assert.True(ids.Add((short)id));
-        }
-
-        Assert.True(ids.Add(-1));
-    }
-
-    [Fact]
     public void Test_Json_Payload_Serialization()
     {
         short messageId = 1;

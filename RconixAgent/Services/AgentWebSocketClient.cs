@@ -23,7 +23,7 @@ public sealed class AgentWebSocketClient : IDisposable
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
 
     /// <summary>
-    /// How many times an unconfirmed message is re-sent; the wait for OK doubles after every attempt.
+    /// How many times an unconfirmed message is re-sent; nothing is re-sent or awaited after the last retry.
     /// </summary>
     internal const int MaxRetries = 5;
     internal static readonly TimeSpan FirstOkTimeout = TimeSpan.FromSeconds(1);
@@ -39,7 +39,6 @@ public sealed class AgentWebSocketClient : IDisposable
     private readonly Timer _connectTimer;
     private readonly Timer _connectRetryTimer;
     private readonly ConcurrentDictionary<short, PendingMessage> _pendingMessages = new();
-    private readonly ReceivedMessageIds _receivedMessageIds = new();
 
     private ClientWebSocket? _webSocket;
     // Runtime endpoint only; keep the user's configured bootstrap URL unchanged.
@@ -143,7 +142,6 @@ public sealed class AgentWebSocketClient : IDisposable
 
             _logger.LogInformation("WebSocket connected successfully to {Uri}", uri);
             _webSocket = ws;
-            _receivedMessageIds.Clear();
 
             await SendConnectMessageAsync().ConfigureAwait(false);
             reconnectImmediately = await ReceiveLoopAsync(ws, token).ConfigureAwait(false);
@@ -373,23 +371,25 @@ public sealed class AgentWebSocketClient : IDisposable
             return;
         }
 
-        if (pending.Retries >= MaxRetries)
-        {
-            _logger.LogWarning("Server did not confirm message ID {Id}, Type {Type} after {Retries} retries",
-                message.MessageId, message.Type, pending.Retries);
-            if (_pendingMessages.TryRemove(new KeyValuePair<short, PendingMessage>(message.MessageId, pending)))
-            {
-                pending.Dispose();
-            }
-            return;
-        }
-
         pending.Retries++;
         _logger.LogDebug("Re-sending message ID {Id}, Type {Type} (retry {Retry})", message.MessageId, message.Type, pending.Retries);
-        ScheduleTimer(pending.Timer, OkTimeout(pending.Retries));
+        if (pending.Retries < MaxRetries)
+        {
+            ScheduleTimer(pending.Timer, OkTimeout(pending.Retries));
+        }
+        else if (_pendingMessages.TryRemove(new KeyValuePair<short, PendingMessage>(message.MessageId, pending)))
+        {
+            pending.Dispose();
+        }
+
         await WriteAsync(pending.Socket, message, _lifetimeToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// The wait for an OK doubles after every retry: OkTimeout(0) = 1s before the 1st retry,
+    /// OkTimeout(1) = 2s before the 2nd, then 4s, 8s and 16s before the 5th and last retry,
+    /// which is sent 31s after the message itself.
+    /// </summary>
     internal static TimeSpan OkTimeout(int retries) => TimeSpan.FromTicks(FirstOkTimeout.Ticks << retries);
 
     private void Acknowledge(short messageId)
@@ -483,7 +483,7 @@ public sealed class AgentWebSocketClient : IDisposable
     }
 
     /// <summary>
-    /// Confirms every message that requires OK, including re-sent ones, but dispatches each message only once.
+    /// Confirms every message that requires OK before dispatching it; a re-sent message is confirmed and dispatched again.
     /// </summary>
     /// <returns>True when the current connection should be replaced immediately by a regional connection.</returns>
     private async Task<bool> HandleReceivedMessageAsync(AgentMessage message, CancellationToken stoppingToken)
@@ -500,15 +500,7 @@ public sealed class AgentWebSocketClient : IDisposable
         }
 
         await SendAsync(new AgentMessage(message.MessageId, MessageType.Ok), stoppingToken).ConfigureAwait(false);
-        if (_receivedMessageIds.Add(message.MessageId))
-        {
-            _dispatcher?.Dispatch(message);
-        }
-        else
-        {
-            _logger.LogDebug("Ignoring re-sent message ID {Id}, Type {Type}", message.MessageId, message.Type);
-        }
-
+        _dispatcher?.Dispatch(message);
         return false;
     }
 
