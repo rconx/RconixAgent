@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Net.WebSockets;
 using System.Text.Json;
@@ -14,11 +16,17 @@ namespace RconixAgent.Services;
 
 /// <summary>
 /// Manages the WebSocket connection lifecycle: connecting, registering the agent with a CONNECT message,
-/// sending/receiving binary protocol messages, and automatic reconnection.
+/// sending/receiving binary protocol messages, confirming delivery with OK messages, and automatic reconnection.
 /// </summary>
 public sealed class AgentWebSocketClient : IDisposable
 {
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// How many times an unconfirmed message is re-sent; the wait for OK doubles after every attempt.
+    /// </summary>
+    internal const int MaxRetries = 5;
+    internal static readonly TimeSpan FirstOkTimeout = TimeSpan.FromSeconds(1);
 
     private readonly AgentConfig _config;
     private readonly Func<CancellationToken, Task<ConnectPayload>> _connectPayloadProvider;
@@ -30,6 +38,8 @@ public sealed class AgentWebSocketClient : IDisposable
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private readonly Timer _connectTimer;
     private readonly Timer _connectRetryTimer;
+    private readonly ConcurrentDictionary<short, PendingMessage> _pendingMessages = new();
+    private readonly ReceivedMessageIds _receivedMessageIds = new();
 
     private ClientWebSocket? _webSocket;
     // Runtime endpoint only; keep the user's configured bootstrap URL unchanged.
@@ -133,6 +143,7 @@ public sealed class AgentWebSocketClient : IDisposable
 
             _logger.LogInformation("WebSocket connected successfully to {Uri}", uri);
             _webSocket = ws;
+            _receivedMessageIds.Clear();
 
             await SendConnectMessageAsync().ConfigureAwait(false);
             reconnectImmediately = await ReceiveLoopAsync(ws, token).ConfigureAwait(false);
@@ -151,6 +162,7 @@ public sealed class AgentWebSocketClient : IDisposable
             _isRegistered = false;
             _webSocket = null;
             ScheduleTimer(_connectRetryTimer, Timeout.InfiniteTimeSpan);
+            DropPendingMessages();
             ws.Abort();
             ws.Dispose();
 
@@ -295,6 +307,7 @@ public sealed class AgentWebSocketClient : IDisposable
 
     /// <summary>
     /// Thread-safe send of an AgentMessage over the current WebSocket connection.
+    /// A message that requires OK is re-sent until the server confirms it or the retries run out.
     /// </summary>
     public async ValueTask SendAsync(AgentMessage message, CancellationToken cancellationToken = default)
     {
@@ -309,6 +322,16 @@ public sealed class AgentWebSocketClient : IDisposable
             return;
         }
 
+        if (message.RequiresOk)
+        {
+            Track(ws, message);
+        }
+
+        await WriteAsync(ws, message, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask WriteAsync(ClientWebSocket ws, AgentMessage message, CancellationToken cancellationToken)
+    {
         byte[] bytes = message.ToBytes();
 
         await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -331,6 +354,57 @@ public sealed class AgentWebSocketClient : IDisposable
         finally
         {
             _sendLock.Release();
+        }
+    }
+
+    private void Track(ClientWebSocket ws, AgentMessage message)
+    {
+        PendingMessage pending = new PendingMessage(ws, message, state => _ = ResendAsync((PendingMessage)state!));
+        Acknowledge(message.MessageId);
+        _pendingMessages[message.MessageId] = pending;
+        ScheduleTimer(pending.Timer, OkTimeout(0));
+    }
+
+    private async Task ResendAsync(PendingMessage pending)
+    {
+        AgentMessage message = pending.Message;
+        if (!_pendingMessages.TryGetValue(message.MessageId, out PendingMessage? current) || current != pending)
+        {
+            return;
+        }
+
+        if (pending.Retries >= MaxRetries)
+        {
+            _logger.LogWarning("Server did not confirm message ID {Id}, Type {Type} after {Retries} retries",
+                message.MessageId, message.Type, pending.Retries);
+            if (_pendingMessages.TryRemove(new KeyValuePair<short, PendingMessage>(message.MessageId, pending)))
+            {
+                pending.Dispose();
+            }
+            return;
+        }
+
+        pending.Retries++;
+        _logger.LogDebug("Re-sending message ID {Id}, Type {Type} (retry {Retry})", message.MessageId, message.Type, pending.Retries);
+        ScheduleTimer(pending.Timer, OkTimeout(pending.Retries));
+        await WriteAsync(pending.Socket, message, _lifetimeToken).ConfigureAwait(false);
+    }
+
+    internal static TimeSpan OkTimeout(int retries) => TimeSpan.FromTicks(FirstOkTimeout.Ticks << retries);
+
+    private void Acknowledge(short messageId)
+    {
+        if (_pendingMessages.TryRemove(messageId, out PendingMessage? pending))
+        {
+            pending.Dispose();
+        }
+    }
+
+    private void DropPendingMessages()
+    {
+        foreach (short messageId in _pendingMessages.Keys)
+        {
+            Acknowledge(messageId);
         }
     }
 
@@ -394,22 +468,45 @@ public sealed class AgentWebSocketClient : IDisposable
                     agentMessage = AgentMessage.FromBytes(ms.ToArray());
                 }
 
-                if (agentMessage.Type == MessageType.Connect)
+                if (await HandleReceivedMessageAsync(agentMessage, stoppingToken).ConfigureAwait(false))
                 {
-                    if (HandleConnectResponse(agentMessage))
-                    {
-                        return true;
-                    }
-                }
-                else
-                {
-                    _dispatcher?.Dispatch(agentMessage);
+                    return true;
                 }
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
                 _logger.LogError(ex, "Error deserializing or processing received WebSocket message");
             }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Confirms every message that requires OK, including re-sent ones, but dispatches each message only once.
+    /// </summary>
+    /// <returns>True when the current connection should be replaced immediately by a regional connection.</returns>
+    private async Task<bool> HandleReceivedMessageAsync(AgentMessage message, CancellationToken stoppingToken)
+    {
+        if (message.Type == MessageType.Ok)
+        {
+            Acknowledge(message.MessageId);
+            return false;
+        }
+
+        if (message.Type == MessageType.Connect)
+        {
+            return HandleConnectResponse(message);
+        }
+
+        await SendAsync(new AgentMessage(message.MessageId, MessageType.Ok), stoppingToken).ConfigureAwait(false);
+        if (_receivedMessageIds.Add(message.MessageId))
+        {
+            _dispatcher?.Dispatch(message);
+        }
+        else
+        {
+            _logger.LogDebug("Ignoring re-sent message ID {Id}, Type {Type}", message.MessageId, message.Type);
         }
 
         return false;
@@ -452,6 +549,7 @@ public sealed class AgentWebSocketClient : IDisposable
         // avoiding blocking the main game thread during plugin unload.
         _connectTimer.Dispose();
         _connectRetryTimer.Dispose();
+        DropPendingMessages();
 
         try
         {
@@ -467,5 +565,22 @@ public sealed class AgentWebSocketClient : IDisposable
         _lifetimeCts.Dispose();
 
         // _sendLock is intentionally not disposed: in-flight sends may still release it while unwinding.
+    }
+
+    private sealed class PendingMessage : IDisposable
+    {
+        public PendingMessage(ClientWebSocket socket, AgentMessage message, TimerCallback resend)
+        {
+            Socket = socket;
+            Message = message;
+            Timer = new Timer(resend, this, Timeout.Infinite, Timeout.Infinite);
+        }
+
+        public ClientWebSocket Socket { get; }
+        public AgentMessage Message { get; }
+        public Timer Timer { get; }
+        public int Retries { get; set; }
+
+        public void Dispose() => Timer.Dispose();
     }
 }

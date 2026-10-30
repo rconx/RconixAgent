@@ -24,6 +24,12 @@ public sealed class AgentMessage
 
     public MessageType Type => (MessageType)TypeCode;
 
+    /// <summary>
+    /// True when the receiver must confirm this message with an OK carrying the same message ID.
+    /// CONNECT is answered with its own response instead.
+    /// </summary>
+    public bool RequiresOk => Type is not (MessageType.Ok or MessageType.Connect);
+
     public AgentMessage(short messageId, byte typeCode, byte[]? payload = null)
     {
         MessageId = messageId;

@@ -73,6 +73,8 @@ internal sealed class AgentConnection : IDisposable
         }
     }
 
+    public AgentWebSocketClient Client => _client;
+
     public async Task SendAsync(AgentMessage message)
     {
         using CancellationTokenSource timeout = new(Timeout);
