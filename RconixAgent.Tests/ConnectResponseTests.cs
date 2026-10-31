@@ -14,35 +14,32 @@ namespace RconixAgent.Tests;
 public class ConnectResponseTests
 {
     [Fact]
-    public void RedirectUrlIsDeserialized()
+    public void ConnectResponseIsDeserialized()
     {
         ConnectResponse? response = JsonSerializer.Deserialize<ConnectResponse>(
-            """{"success":false,"redirect_url":"wss://fra.agent.rconix.gg/cs2/cssharp"}""");
-        Assert.Equal("wss://fra.agent.rconix.gg/cs2/cssharp", response!.RedirectUrl);
-    }
-
-    [Theory]
-    [InlineData(ConnectErrorType.Generic, "GENERIC")]
-    [InlineData(ConnectErrorType.Redirect, "REDIRECT")]
-    [InlineData(ConnectErrorType.AlreadyAuthenticated, "ALREADY_AUTHENTICATED")]
-    [InlineData(ConnectErrorType.InvalidToken, "INVALID_TOKEN")]
-    public void ErrorTypeUsesProtocolNames(string errorType, string wireName)
-    {
-        ConnectResponse response = new() { ErrorType = errorType };
-        string json = JsonSerializer.Serialize(response);
-        using JsonDocument document = JsonDocument.Parse(json);
-        Assert.Equal(wireName, document.RootElement.GetProperty("error_type").GetString());
-        Assert.Equal(errorType, JsonSerializer.Deserialize<ConnectResponse>(json)!.ErrorType);
+            """{"success":false,"message":"Please, change the server URL","redirect_url":"wss://fra.agent.rconix.gg/cs2/cssharp","should_reconnect":true,"new_field":{"nested":[1,2]}}""");
+        Assert.False(response!.Success);
+        Assert.Equal("Please, change the server URL", response.Message);
+        Assert.Equal("wss://fra.agent.rconix.gg/cs2/cssharp", response.RedirectUrl);
+        Assert.True(response.ShouldReconnect);
     }
 
     [Fact]
-    public void MissingErrorTypeIsTreatedAsTransient()
+    public void MissingShouldReconnectMeansNoReconnect()
     {
-        ConnectResponse? response = JsonSerializer.Deserialize<ConnectResponse>("""{"success":false,"error":"Invalid authentication token"}""");
-        Assert.Null(response!.ErrorType);
+        ConnectResponse? response = JsonSerializer.Deserialize<ConnectResponse>("""{"success":false,"message":"Invalid authentication token"}""");
+        Assert.False(response!.ShouldReconnect);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FailureClosesConnectionAndStopsOnlyWhenReconnectIsNotRequested(bool shouldReconnect)
+    {
         using AgentWebSocketClient client = CreateClient(new AgentConfig());
-        Assert.False(Handle(client, response));
-        Assert.False(Lifetime(client).IsCancellationRequested);
+        Assert.True(Handle(client, new ConnectResponse { Message = "Rconix is temporarily unavailable", ShouldReconnect = shouldReconnect }));
+        Assert.Equal(!shouldReconnect, Lifetime(client).IsCancellationRequested);
+        Assert.False(client.IsRegistered);
     }
 
     [Theory]
@@ -52,75 +49,35 @@ public class ConnectResponseTests
     [InlineData("", false)]
     [InlineData("not a URL", false)]
     [InlineData(null, false)]
-    public void RedirectIsParsedAndNeverCancelsLifetime(string? redirect, bool accepted)
+    public void RedirectUrlChangesOnlyTheRuntimeEndpoint(string? redirect, bool accepted)
     {
         AgentConfig config = new() { ServerUrl = "wss://bootstrap.agent.rconix.gg/cs2/cssharp" };
         using AgentWebSocketClient client = CreateClient(config);
-        bool reconnectImmediately = Handle(client, new ConnectResponse
-        {
-            ErrorType = ConnectErrorType.Redirect,
-            RedirectUrl = redirect,
-            Error = "Invalid authentication token"
-        });
+        Handle(client, new ConnectResponse { RedirectUrl = redirect, ShouldReconnect = true });
 
-        Assert.Equal(accepted, reconnectImmediately);
         Assert.False(Lifetime(client).IsCancellationRequested);
         Assert.False(client.IsRegistered);
         Assert.Equal(accepted ? new Uri(redirect!) : null, Field<Uri?>(client, "_redirectUri"));
+        Assert.Equal(accepted, Field<bool>(client, "_reconnectImmediately"));
         Assert.Equal("wss://bootstrap.agent.rconix.gg/cs2/cssharp", config.ServerUrl);
     }
 
-    [Theory]
-    [InlineData(ConnectErrorType.InvalidToken, "arbitrary diagnostic text", true)]
-    [InlineData(ConnectErrorType.InvalidToken, null, true)]
-    [InlineData(ConnectErrorType.AlreadyAuthenticated, "changed backend wording", true)]
-    [InlineData(ConnectErrorType.AlreadyAuthenticated, null, true)]
-    [InlineData(ConnectErrorType.Generic, "Invalid authentication token", false)]
-    [InlineData(ConnectErrorType.Generic, "Internal server error", false)]
-    [InlineData(ConnectErrorType.Generic, null, false)]
-    public void OnlyAuthenticationErrorTypesCancelLifetime(string errorType, string? error, bool permanent)
-    {
-        using AgentWebSocketClient client = CreateClient(new AgentConfig());
-        Assert.False(Handle(client, new ConnectResponse { ErrorType = errorType, Error = error }));
-        Assert.Equal(permanent, Lifetime(client).IsCancellationRequested);
-        Assert.False(client.IsRegistered);
-    }
-
     [Fact]
-    public void UnknownErrorTypeIsTreatedAsTransient()
-    {
-        ConnectResponse? response = JsonSerializer.Deserialize<ConnectResponse>("""{"success":false,"error_type":"RATE_LIMITED","new_field":{"nested":[1,2]}}""");
-        Assert.Equal("RATE_LIMITED", response!.ErrorType);
-        using AgentWebSocketClient client = CreateClient(new AgentConfig());
-        Assert.False(Handle(client, response));
-        Assert.False(Lifetime(client).IsCancellationRequested);
-        Assert.False(client.IsRegistered);
-    }
-
-    [Fact]
-    public void SuccessWithUnknownErrorTypeRegisters()
+    public void RedirectWithoutReconnectStopsInsteadOfReconnectingImmediately()
     {
         using AgentWebSocketClient client = CreateClient(new AgentConfig());
-        Handle(client, new ConnectResponse { Success = true, ErrorType = "SOMETHING_NEW" });
-        Assert.True(client.IsRegistered);
+        Handle(client, new ConnectResponse { RedirectUrl = "wss://regional.example/cs2/cssharp" });
+        Assert.False(Field<bool>(client, "_reconnectImmediately"));
+        Assert.True(Lifetime(client).IsCancellationRequested);
     }
 
     [Fact]
     public void InvalidRedirectKeepsTheSelectedRegion()
     {
         using AgentWebSocketClient client = CreateClient(new AgentConfig());
-        Handle(client, new ConnectResponse { ErrorType = ConnectErrorType.Redirect, RedirectUrl = "wss://regional.example/cs2/cssharp" });
-        Assert.False(Handle(client, new ConnectResponse { ErrorType = ConnectErrorType.Redirect, RedirectUrl = "not a URL" }));
+        Handle(client, new ConnectResponse { RedirectUrl = "wss://regional.example/cs2/cssharp", ShouldReconnect = true });
+        Handle(client, new ConnectResponse { RedirectUrl = "not a URL", ShouldReconnect = true });
         Assert.Equal(new Uri("wss://regional.example/cs2/cssharp"), Field<Uri?>(client, "_redirectUri"));
-        Assert.False(Lifetime(client).IsCancellationRequested);
-    }
-
-    [Fact]
-    public void GenericErrorDoesNotRedirectEvenWhenUrlIsPresent()
-    {
-        using AgentWebSocketClient client = CreateClient(new AgentConfig());
-        Assert.False(Handle(client, new ConnectResponse { ErrorType = ConnectErrorType.Generic, RedirectUrl = "wss://regional.example/cs2/cssharp" }));
-        Assert.Null(Field<Uri?>(client, "_redirectUri"));
     }
 
     [Fact]
@@ -129,15 +86,15 @@ public class ConnectResponseTests
         using AgentWebSocketClient client = CreateClient(new AgentConfig());
         int registrations = 0;
         client.Registered += (_, _) => registrations++;
-        Handle(client, new ConnectResponse { Success = true });
-        Handle(client, new ConnectResponse { ErrorType = ConnectErrorType.InvalidToken });
+        Assert.False(Handle(client, new ConnectResponse { Success = true, Message = "Connected to Rconix" }));
+        Assert.False(Handle(client, new ConnectResponse { Message = "Invalid authentication token" }));
         Assert.True(client.IsRegistered);
         Assert.Equal(1, registrations);
         Assert.False(Lifetime(client).IsCancellationRequested);
     }
 
     [Fact]
-    public async Task RedirectReconnectsAndKeepsRegionalEndpointAfterDisconnect()
+    public async Task RedirectReconnectsImmediatelyAndKeepsRegionalEndpointAfterDisconnect()
     {
         using TestServer bootstrap = new TestServer();
         using TestServer regional = new TestServer();
@@ -150,7 +107,7 @@ public class ConnectResponseTests
         using (WebSocket first = await bootstrap.AcceptAsync())
         {
             await ReadConnectAsync(first);
-            await ReplyAsync(first, new ConnectResponse { ErrorType = ConnectErrorType.Redirect, RedirectUrl = regional.Url });
+            await ReplyAsync(first, new ConnectResponse { RedirectUrl = regional.Url, ShouldReconnect = true });
             // No close frame: the agent must leave the old socket on its own.
             using WebSocket second = await regional.AcceptAsync();
             await ReadConnectAsync(second);
@@ -184,7 +141,7 @@ public class ConnectResponseTests
         }
         else
         {
-            await ReplyAsync(first, new ConnectResponse { Error = "Internal server error" });
+            await ReplyAsync(first, new ConnectResponse { Message = "Rconix is temporarily unavailable", ShouldReconnect = true });
         }
         using WebSocket second = await server.AcceptAsync();
         await ReadConnectAsync(second);

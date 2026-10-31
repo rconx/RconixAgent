@@ -34,6 +34,8 @@ public sealed class AgentWebSocketClient : IDisposable
     private ClientWebSocket? _webSocket;
     // Runtime endpoint only; keep the user's configured bootstrap URL unchanged.
     private Uri? _redirectUri;
+    // Set when the server redirects this connection, so the next connection skips the reconnect delay.
+    private bool _reconnectImmediately;
     private MessageDispatcher? _dispatcher;
     private int _messageIdCounter;
     private int _isStarted;
@@ -121,7 +123,6 @@ public sealed class AgentWebSocketClient : IDisposable
 
         Uri uri = _redirectUri ?? new Uri(_config.ServerUrl);
         ClientWebSocket ws = new ClientWebSocket();
-        bool reconnectImmediately = false;
 
         try
         {
@@ -135,7 +136,7 @@ public sealed class AgentWebSocketClient : IDisposable
             _webSocket = ws;
 
             await SendConnectMessageAsync().ConfigureAwait(false);
-            reconnectImmediately = await ReceiveLoopAsync(ws, token).ConfigureAwait(false);
+            await ReceiveLoopAsync(ws, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -162,7 +163,8 @@ public sealed class AgentWebSocketClient : IDisposable
 
         if (!token.IsCancellationRequested)
         {
-            int reconnectDelaySec = reconnectImmediately ? 0 : Math.Max(1, _config.ReconnectDelaySeconds);
+            int reconnectDelaySec = _reconnectImmediately ? 0 : Math.Max(1, _config.ReconnectDelaySeconds);
+            _reconnectImmediately = false;
             _logger.LogInformation("Reconnecting in {Seconds}s...", reconnectDelaySec);
             ScheduleTimer(_connectTimer, TimeSpan.FromSeconds(reconnectDelaySec));
         }
@@ -204,9 +206,10 @@ public sealed class AgentWebSocketClient : IDisposable
     }
 
     /// <summary>
-    /// Registers on success, follows valid regional redirects, and stops only on authentication rejection.
+    /// Prints the server message, registers on success, and reconnects only when the server asks for it:
+    /// immediately to a valid redirect URL, otherwise after the reconnect delay.
     /// </summary>
-    /// <returns>True when the current connection should be replaced immediately by a regional connection.</returns>
+    /// <returns>True when the current connection should be closed.</returns>
     private bool HandleConnectResponse(AgentMessage message)
     {
         if (_isRegistered)
@@ -224,29 +227,21 @@ public sealed class AgentWebSocketClient : IDisposable
 
         if (response.Success)
         {
+            _logger.LogInformation("Server: {Message}", response.Message);
             _isRegistered = true;
             ScheduleTimer(_connectRetryTimer, Timeout.InfiniteTimeSpan);
             _logger.LogInformation("Agent registered with server");
             RaiseEvent(Registered, nameof(Registered));
+            return false;
         }
-        else if (response.ErrorType is ConnectErrorType.Redirect)
-        {
-            if (Uri.TryCreate(response.RedirectUrl, UriKind.Absolute, out Uri? redirectUri))
-            {
-                _redirectUri = redirectUri;
-                _logger.LogInformation("Server requested a regional redirect to {Uri}", redirectUri);
-                ScheduleTimer(_connectRetryTimer, Timeout.InfiniteTimeSpan);
-                // Return through ConnectAsync's cleanup before reconnecting without a delay.
-                return true;
-            }
 
-            _logger.LogWarning("Server supplied an invalid CONNECT redirect; retrying the current endpoint");
-            ScheduleTimer(_connectRetryTimer, Timeout.InfiniteTimeSpan);
-            _webSocket?.Abort();
-        }
-        else if (response.ErrorType is ConnectErrorType.InvalidToken or ConnectErrorType.AlreadyAuthenticated)
+        _logger.LogWarning("Server: {Message}", response.Message);
+        ScheduleTimer(_connectRetryTimer, Timeout.InfiniteTimeSpan);
+        _reconnectImmediately = ApplyRedirect(response.RedirectUrl) && response.ShouldReconnect;
+
+        if (!response.ShouldReconnect)
         {
-            _logger.LogError("Server rejected CONNECT: {Error}. The agent will not reconnect until the plugin is reloaded.", response.Error);
+            _logger.LogError("Server rejected CONNECT. The agent will not reconnect until the plugin is reloaded.");
             try
             {
                 _lifetimeCts.Cancel();
@@ -256,27 +251,30 @@ public sealed class AgentWebSocketClient : IDisposable
                 // Client has been disposed, which already cancelled the token
             }
         }
-        else
-        {
-            RetryAfterConnectFailure(response);
-        }
 
-        return false;
+        return true;
     }
 
     /// <summary>
-    /// Generic and unknown backend errors must not disable the agent.
+    /// Switches the runtime endpoint to the redirect URL; an invalid URL keeps the current endpoint.
     /// </summary>
-    private void RetryAfterConnectFailure(ConnectResponse response)
+    /// <returns>True when the runtime endpoint was switched.</returns>
+    private bool ApplyRedirect(string? redirectUrl)
     {
-        if (response.ErrorType is not (null or ConnectErrorType.Generic))
+        if (string.IsNullOrEmpty(redirectUrl))
         {
-            _logger.LogWarning("Unknown CONNECT error type: {ErrorType} (the error type is unknown, you might want to update the agent)", response.ErrorType);
+            return false;
         }
 
-        _logger.LogWarning("CONNECT failed: {Error}. Retrying after reconnect.", response.Error);
-        ScheduleTimer(_connectRetryTimer, Timeout.InfiniteTimeSpan);
-        _webSocket?.Abort();
+        if (Uri.TryCreate(redirectUrl, UriKind.Absolute, out Uri? redirectUri))
+        {
+            _redirectUri = redirectUri;
+            _logger.LogInformation("Server requested a redirect to {Uri}", redirectUri);
+            return true;
+        }
+
+        _logger.LogWarning("Server supplied an invalid CONNECT redirect: {Url}", redirectUrl);
+        return false;
     }
 
     /// <summary>
@@ -352,7 +350,7 @@ public sealed class AgentWebSocketClient : IDisposable
         _ = SendAsync(message, _lifetimeToken).AsTask();
     }
 
-    private async Task<bool> ReceiveLoopAsync(ClientWebSocket ws, CancellationToken stoppingToken)
+    private async Task ReceiveLoopAsync(ClientWebSocket ws, CancellationToken stoppingToken)
     {
         byte[] buffer = new byte[8192];
         using MemoryStream ms = new MemoryStream();
@@ -370,7 +368,7 @@ public sealed class AgentWebSocketClient : IDisposable
                 {
                     _logger.LogInformation("Server initiated WebSocket close: {StatusDescription}", result.CloseStatusDescription);
                     await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closing", stoppingToken).ConfigureAwait(false);
-                    return false;
+                    return;
                 }
 
                 await ms.WriteAsync(buffer.AsMemory(0, result.Count), stoppingToken).ConfigureAwait(false);
@@ -398,7 +396,7 @@ public sealed class AgentWebSocketClient : IDisposable
                 {
                     if (HandleConnectResponse(agentMessage))
                     {
-                        return true;
+                        return;
                     }
                 }
                 else
@@ -411,8 +409,6 @@ public sealed class AgentWebSocketClient : IDisposable
                 _logger.LogError(ex, "Error deserializing or processing received WebSocket message");
             }
         }
-
-        return false;
     }
 
     private void RaiseEvent(EventHandler? handler, string eventName)
