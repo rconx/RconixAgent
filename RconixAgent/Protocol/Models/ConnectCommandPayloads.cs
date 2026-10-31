@@ -41,6 +41,9 @@ public sealed class ConnectPayload
     [JsonPropertyName("memory_info")]
     public MemoryInfo MemoryInfo { get; set; } = new();
 
+    [JsonPropertyName("round")]
+    public RoundInfo? Round { get; set; }
+
     [JsonPropertyName("players")]
     public IReadOnlyList<PlayerInfo> Players { get; set; } = [];
 

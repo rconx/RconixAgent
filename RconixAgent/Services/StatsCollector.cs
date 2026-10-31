@@ -96,6 +96,7 @@ public sealed class StatsCollector
             Hostname = GetHostname(),
             ServerIp = GetServerIp(),
             Port = GetServerPort(),
+            Round = RoundUtils.GetCurrentRound(),
             Players = GetPlayersList(),
             Plugins = GetInstalledPlugins()
         }, cancellationToken).ConfigureAwait(false);
@@ -158,6 +159,7 @@ public sealed class StatsCollector
             MaxPlayersLimit = GetMaxPlayers(),
             Map = GetCurrentMap(),
             TickStats = _tickTimeTracker.GetAndReset(),
+            Round = RoundUtils.GetCurrentRound(),
             IsHibernating = _isHibernating,
             Players = GetPlayersList(),
             Plugins = GetInstalledPlugins()

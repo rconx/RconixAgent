@@ -25,6 +25,9 @@ public sealed class ReportPayload
     [JsonPropertyName("tick_stats")]
     public TickStatsInfo? TickStats { get; set; }
 
+    [JsonPropertyName("round")]
+    public RoundInfo? Round { get; set; }
+
     [JsonPropertyName("network")]
     public NetworkInfo? Network { get; set; }
 

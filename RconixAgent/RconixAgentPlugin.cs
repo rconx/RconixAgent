@@ -54,6 +54,9 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         // Hook Player Connect & Disconnect Events
         new PlayerEventHandler(this, statsCollector, _wsClient).Register();
 
+        // Hook Round Start Events
+        new RoundEventHandler(this, _wsClient).Register();
+
         // Hook Player Chat Messages
         new PlayerChatHandler(this, _wsClient).Register();
 
