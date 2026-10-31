@@ -48,6 +48,24 @@ public class ProtocolTests
     }
 
     [Fact]
+    public void ConnectSerializesRoundInProgress()
+    {
+        ConnectPayload payload = new()
+        {
+            AuthToken = "token",
+            AgentVersion = "1.0.0",
+            Round = RoundInfo.FromRoundsPlayed(4, 3, 1)
+        };
+        AgentMessage message = AgentMessage.CreateJson(1, MessageType.Connect, payload);
+
+        using JsonDocument json = JsonDocument.Parse(message.Payload);
+        JsonElement round = json.RootElement.GetProperty("round");
+        Assert.Equal(5, round.GetProperty("number").GetInt32());
+        Assert.Equal(3, round.GetProperty("ct_score").GetInt32());
+        Assert.Equal(1, round.GetProperty("t_score").GetInt32());
+    }
+
+    [Fact]
     public void RoundStartIsSentAsItsOwnMessageType()
     {
         AgentMessage message = AgentMessage.CreateJson(1, MessageType.RoundStart, RoundInfo.FromRoundsPlayed(0, 0, 0));

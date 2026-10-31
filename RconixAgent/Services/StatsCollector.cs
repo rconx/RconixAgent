@@ -96,6 +96,7 @@ public sealed class StatsCollector
             Hostname = GetHostname(),
             ServerIp = GetServerIp(),
             Port = GetServerPort(),
+            Round = RoundUtils.GetCurrentRound(),
             Players = GetPlayersList(),
             Plugins = GetInstalledPlugins()
         }, cancellationToken).ConfigureAwait(false);
