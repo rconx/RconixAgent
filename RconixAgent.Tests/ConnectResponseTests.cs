@@ -58,7 +58,17 @@ public class ConnectResponseTests
         Assert.False(Lifetime(client).IsCancellationRequested);
         Assert.False(client.IsRegistered);
         Assert.Equal(accepted ? new Uri(redirect!) : null, Field<Uri?>(client, "_redirectUri"));
+        Assert.Equal(accepted, Field<bool>(client, "_reconnectImmediately"));
         Assert.Equal("wss://bootstrap.agent.rconix.gg/cs2/cssharp", config.ServerUrl);
+    }
+
+    [Fact]
+    public void RedirectWithoutReconnectStopsInsteadOfReconnectingImmediately()
+    {
+        using AgentWebSocketClient client = CreateClient(new AgentConfig());
+        Handle(client, new ConnectResponse { RedirectUrl = "wss://regional.example/cs2/cssharp" });
+        Assert.False(Field<bool>(client, "_reconnectImmediately"));
+        Assert.True(Lifetime(client).IsCancellationRequested);
     }
 
     [Fact]
@@ -84,11 +94,11 @@ public class ConnectResponseTests
     }
 
     [Fact]
-    public async Task RedirectReconnectsToRegionalEndpointAndKeepsItAfterDisconnect()
+    public async Task RedirectReconnectsImmediatelyAndKeepsRegionalEndpointAfterDisconnect()
     {
         using TestServer bootstrap = new TestServer();
         using TestServer regional = new TestServer();
-        AgentConfig config = new AgentConfig { ServerUrl = bootstrap.Url, ReconnectDelaySeconds = 1 };
+        AgentConfig config = new AgentConfig { ServerUrl = bootstrap.Url, ReconnectDelaySeconds = 60 };
         using AgentWebSocketClient client = CreateClient(config);
         TaskCompletionSource registered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         client.Registered += (_, _) => registered.TrySetResult();
@@ -104,6 +114,8 @@ public class ConnectResponseTests
             await ReplyAsync(second, new ConnectResponse { Success = true });
             await registered.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.True(client.IsRegistered);
+            // Normal disconnects still use the configured retry delay.
+            config.ReconnectDelaySeconds = 1;
             second.Abort();
         }
 

@@ -34,6 +34,8 @@ public sealed class AgentWebSocketClient : IDisposable
     private ClientWebSocket? _webSocket;
     // Runtime endpoint only; keep the user's configured bootstrap URL unchanged.
     private Uri? _redirectUri;
+    // Set when the server redirects this connection, so the next connection skips the reconnect delay.
+    private bool _reconnectImmediately;
     private MessageDispatcher? _dispatcher;
     private int _messageIdCounter;
     private int _isStarted;
@@ -161,7 +163,8 @@ public sealed class AgentWebSocketClient : IDisposable
 
         if (!token.IsCancellationRequested)
         {
-            int reconnectDelaySec = Math.Max(1, _config.ReconnectDelaySeconds);
+            int reconnectDelaySec = _reconnectImmediately ? 0 : Math.Max(1, _config.ReconnectDelaySeconds);
+            _reconnectImmediately = false;
             _logger.LogInformation("Reconnecting in {Seconds}s...", reconnectDelaySec);
             ScheduleTimer(_connectTimer, TimeSpan.FromSeconds(reconnectDelaySec));
         }
@@ -203,8 +206,8 @@ public sealed class AgentWebSocketClient : IDisposable
     }
 
     /// <summary>
-    /// Prints the server message, registers on success, remembers the redirect URL if one is given,
-    /// and reconnects after the reconnect delay only when the server asks for it.
+    /// Prints the server message, registers on success, and reconnects only when the server asks for it:
+    /// immediately to a valid redirect URL, otherwise after the reconnect delay.
     /// </summary>
     /// <returns>True when the current connection should be closed.</returns>
     private bool HandleConnectResponse(AgentMessage message)
@@ -234,7 +237,7 @@ public sealed class AgentWebSocketClient : IDisposable
 
         _logger.LogWarning("Server: {Message}", response.Message);
         ScheduleTimer(_connectRetryTimer, Timeout.InfiniteTimeSpan);
-        ApplyRedirect(response.RedirectUrl);
+        _reconnectImmediately = ApplyRedirect(response.RedirectUrl) && response.ShouldReconnect;
 
         if (!response.ShouldReconnect)
         {
@@ -255,22 +258,23 @@ public sealed class AgentWebSocketClient : IDisposable
     /// <summary>
     /// Switches the runtime endpoint to the redirect URL; an invalid URL keeps the current endpoint.
     /// </summary>
-    private void ApplyRedirect(string? redirectUrl)
+    /// <returns>True when the runtime endpoint was switched.</returns>
+    private bool ApplyRedirect(string? redirectUrl)
     {
         if (string.IsNullOrEmpty(redirectUrl))
         {
-            return;
+            return false;
         }
 
         if (Uri.TryCreate(redirectUrl, UriKind.Absolute, out Uri? redirectUri))
         {
             _redirectUri = redirectUri;
             _logger.LogInformation("Server requested a redirect to {Uri}", redirectUri);
+            return true;
         }
-        else
-        {
-            _logger.LogWarning("Server supplied an invalid CONNECT redirect: {Url}", redirectUrl);
-        }
+
+        _logger.LogWarning("Server supplied an invalid CONNECT redirect: {Url}", redirectUrl);
+        return false;
     }
 
     /// <summary>
