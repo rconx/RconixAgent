@@ -50,16 +50,15 @@ public sealed class ConnectPayload
 
 public sealed class ConnectResponse
 {
-    [JsonPropertyName("error_type")]
-    public string? ErrorType { get; set; }
+    [JsonPropertyName("success")]
+    public bool Success { get; set; } = false;
+
+    [JsonPropertyName("message")]
+    public string? Message { get; set; }
 
     [JsonPropertyName("redirect_url")]
     public string? RedirectUrl { get; set; }
 
-    [JsonPropertyName("success")]
-    public bool Success { get; set; } = false;
-
-    [JsonPropertyName("error")]
-    public string? Error { get; set; }
+    [JsonPropertyName("should_reconnect")]
+    public bool ShouldReconnect { get; set; } = false;
 }
-
