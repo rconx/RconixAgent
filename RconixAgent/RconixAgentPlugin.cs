@@ -21,6 +21,7 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
     private AgentWebSocketClient? _wsClient;
     private PeriodicReportService? _periodicReportService;
     private PlayerRoleManager? _roleManager;
+    private PlayerCommandHandler? _playerCommandHandler;
 
     public void OnConfigParsed(AgentConfig config)
     {
@@ -49,9 +50,11 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         // Initialize WebSocket Client; the CONNECT payload requires the main game thread, so it is gathered on the next world update (including during hibernation)
         _wsClient = new AgentWebSocketClient(Config, statsCollector, Logger);
         _roleManager = new PlayerRoleManager(Config, new CounterStrikeSharpPlayerAdmin(), Logger);
-        MessageDispatcher messageDispatcher = new MessageDispatcher(
-            new PlayerCommandHandler(this, _roleManager),
-            Logger);
+        _playerCommandHandler = new PlayerCommandHandler(this, _roleManager);
+        MessageDispatcher messageDispatcher = new MessageDispatcher(_playerCommandHandler, Logger);
+
+        // Roles are only trusted while connected: they are revoked when the connection is lost and sent again on reconnect
+        _wsClient.Disconnected += _playerCommandHandler.OnDisconnected;
 
         // Hook Player Connect & Disconnect Events; disconnecting players lose the role granted to them
         new PlayerEventHandler(this, statsCollector, _wsClient, _roleManager).Register();
@@ -80,7 +83,12 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         _periodicReportService?.Dispose();
         _periodicReportService = null;
 
-        // Disconnect WebSocket
+        // Disconnect WebSocket; roles are revoked below, so the disconnect must not queue another revocation
+        if (_wsClient != null && _playerCommandHandler != null)
+        {
+            _wsClient.Disconnected -= _playerCommandHandler.OnDisconnected;
+        }
+        _playerCommandHandler = null;
         _wsClient?.Dispose();
         _wsClient = null;
 
