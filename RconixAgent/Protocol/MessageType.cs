@@ -12,5 +12,6 @@ public enum MessageType : byte
     PlayerDisconnect = 4,
     PlayerChat = 11,
     KickPlayer = 12,
-    RoundStart = 13
+    RoundStart = 13,
+    GrantRole = 14
 }

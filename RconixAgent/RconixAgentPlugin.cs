@@ -20,6 +20,7 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
 
     private AgentWebSocketClient? _wsClient;
     private PeriodicReportService? _periodicReportService;
+    private PlayerRoleManager? _roleManager;
 
     public void OnConfigParsed(AgentConfig config)
     {
@@ -47,12 +48,13 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
 
         // Initialize WebSocket Client; the CONNECT payload requires the main game thread, so it is gathered on the next world update (including during hibernation)
         _wsClient = new AgentWebSocketClient(Config, statsCollector, Logger);
+        _roleManager = new PlayerRoleManager(Config, new CounterStrikeSharpPlayerAdmin(), Logger);
         MessageDispatcher messageDispatcher = new MessageDispatcher(
-            new PlayerCommandHandler(this),
+            new PlayerCommandHandler(this, _roleManager),
             Logger);
 
-        // Hook Player Connect & Disconnect Events
-        new PlayerEventHandler(this, statsCollector, _wsClient).Register();
+        // Hook Player Connect & Disconnect Events; disconnecting players lose the role granted to them
+        new PlayerEventHandler(this, statsCollector, _wsClient, _roleManager).Register();
 
         // Hook Round Start Events
         new RoundEventHandler(this, _wsClient).Register();
@@ -81,6 +83,10 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         // Disconnect WebSocket
         _wsClient?.Dispose();
         _wsClient = null;
+
+        // Revoke granted roles, so a reloaded agent does not leave stale admin permissions behind
+        _roleManager?.RevokeAll();
+        _roleManager = null;
 
         Logger.LogInformation("RconixAgent unloaded.");
     }

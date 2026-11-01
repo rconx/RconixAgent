@@ -26,7 +26,8 @@ internal sealed class AgentConnection : IDisposable
         config.ServerUrl = $"ws://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/";
         _client = new AgentWebSocketClient(config,
             _ => Task.FromResult(new ConnectPayload { AuthToken = "test", AgentVersion = "test" }), NullLogger.Instance);
-        _client.Start(new MessageDispatcher(new PlayerCommandHandler(null!), NullLogger.Instance));
+        _client.Start(new MessageDispatcher(new PlayerCommandHandler(null!, new PlayerRoleManager(config, null!, NullLogger.Instance)),
+            NullLogger.Instance));
     }
 
     public static async Task<AgentConnection> OpenAsync(AgentConfig config)

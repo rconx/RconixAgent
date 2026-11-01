@@ -14,12 +14,15 @@ public sealed class PlayerEventHandler
     private readonly BasePlugin _plugin;
     private readonly StatsCollector _statsCollector;
     private readonly AgentWebSocketClient _wsClient;
+    private readonly PlayerRoleManager _roleManager;
 
-    public PlayerEventHandler(BasePlugin plugin, StatsCollector statsCollector, AgentWebSocketClient wsClient)
+    public PlayerEventHandler(BasePlugin plugin, StatsCollector statsCollector, AgentWebSocketClient wsClient,
+        PlayerRoleManager roleManager)
     {
         _plugin = plugin;
         _statsCollector = statsCollector;
         _wsClient = wsClient;
+        _roleManager = roleManager;
     }
 
     public void Register()
@@ -62,6 +65,10 @@ public sealed class PlayerEventHandler
         int slot = player != null && player.IsValid ? player.Slot : @event.Get<int>("userid");
 
         _statsCollector.RecordPlayerDisconnected(slot);
+        if (player != null && player.IsValid && !player.IsBot)
+        {
+            _roleManager.Revoke(player.SteamID);
+        }
 
         PlayerDisconnectedEventPayload eventPayload = new PlayerDisconnectedEventPayload
         {

@@ -10,6 +10,9 @@ namespace RconixAgent.Tests;
 
 public class ConfigAndSecurityTests
 {
+    private static readonly string[] MemberRoles = ["OWNER", "ADMIN", "MODERATOR", "VIEWER"];
+    private static readonly string[] RolesWithoutFlags = ["ADMIN", "MODERATOR", "VIEWER"];
+
     [Fact]
     public void DefaultConfigValues()
     {
@@ -41,6 +44,34 @@ public class ConfigAndSecurityTests
         Assert.False(serialized.RootElement.TryGetProperty("SendConsoleLogs", out _));
         Assert.False(serialized.RootElement.TryGetProperty("AllowRemoteExec", out _));
         Assert.False(serialized.RootElement.TryGetProperty("AllowedFileRoot", out _));
+    }
+
+    [Fact]
+    public void OnlyOwnerGetsRootFlagByDefaultAndEveryRoleHasImmunity()
+    {
+        AgentConfig config = new();
+        Assert.Equal(["@css/root"], config.GetRolePermissions("OWNER")!.Flags);
+        Assert.Equal([100U, 75U, 50U, 25U],
+            MemberRoles.Select(role => config.GetRolePermissions(role)!.Immunity));
+        Assert.All(RolesWithoutFlags, role =>
+        {
+            Assert.Empty(config.GetRolePermissions(role)!.Flags);
+            Assert.Empty(config.GetRolePermissions(role)!.Groups);
+        });
+        Assert.Null(config.GetRolePermissions("STRANGER"));
+    }
+
+    [Fact]
+    public void ConfiguredRoleReplacesItsDefaultWhileOtherRolesKeepTheirs()
+    {
+        AgentConfig? config = JsonSerializer.Deserialize<AgentConfig>(
+            """{"AuthToken":"existing-token","Roles":{"MODERATOR":{"Flags":["@css/kick","@css/ban"],"Groups":["#css/moderators"],"Immunity":60}}}""");
+        Assert.NotNull(config);
+        RolePermissions moderator = config.GetRolePermissions("MODERATOR")!;
+        Assert.Equal(["@css/kick", "@css/ban"], moderator.Flags);
+        Assert.Equal(["#css/moderators"], moderator.Groups);
+        Assert.Equal(60U, moderator.Immunity);
+        Assert.Equal(["@css/root"], config.GetRolePermissions("OWNER")!.Flags);
     }
 
     [Fact]
