@@ -51,7 +51,8 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
         _wsClient = new AgentWebSocketClient(Config, statsCollector, Logger);
         _roleManager = new PlayerRoleManager(Config, new CounterStrikeSharpPlayerAdmin(), Logger);
         _playerCommandHandler = new PlayerCommandHandler(this, _roleManager);
-        MessageDispatcher messageDispatcher = new MessageDispatcher(_playerCommandHandler, Logger);
+        RconCommandHandler rconCommandHandler = new RconCommandHandler(Config, new ConVarRconPassword(), _wsClient.Send, Logger);
+        MessageDispatcher messageDispatcher = new MessageDispatcher(_playerCommandHandler, rconCommandHandler, Logger);
 
         // Roles are only trusted while connected: they are revoked when the connection is lost and sent again on reconnect
         _wsClient.Disconnected += _playerCommandHandler.OnDisconnected;

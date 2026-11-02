@@ -31,6 +31,12 @@ public sealed class ReportPayload
     [JsonPropertyName("network")]
     public NetworkInfo? Network { get; set; }
 
+    /// <summary>
+    /// Sent only while RconServerManagementEnabled is on; empty when rcon_password is not set.
+    /// </summary>
+    [JsonPropertyName("rcon_password")]
+    public string? RconPassword { get; set; }
+
     [JsonPropertyName("players")]
     public required IReadOnlyList<PlayerInfo> Players { get; set; }
 

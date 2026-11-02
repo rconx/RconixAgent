@@ -35,6 +35,12 @@ public sealed class ConnectPayload
     [JsonPropertyName("server_port")]
     public int? Port { get; set; }
 
+    /// <summary>
+    /// Sent only while RconServerManagementEnabled is on; empty when rcon_password is not set.
+    /// </summary>
+    [JsonPropertyName("rcon_password")]
+    public string? RconPassword { get; set; }
+
     [JsonPropertyName("cpu_usage")]
     public double CpuUsage { get; set; }
 

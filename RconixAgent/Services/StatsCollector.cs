@@ -29,6 +29,7 @@ public sealed class StatsCollector
     private readonly string _gameDirectory;
     private readonly TickTimeTracker _tickTimeTracker;
     private readonly NetworkCollector _networkCollector;
+    private readonly IRconPassword _rconPassword;
     private readonly Action<Action> _nextWorldUpdate;
     private bool? _isHibernating;
     // Completed once game globals (map, max players, players, convars) are initialized by the first map load
@@ -46,7 +47,7 @@ public sealed class StatsCollector
 
     internal StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory,
         TickTimeTracker tickTimeTracker, NetworkCollector networkCollector, Action<Action>? nextWorldUpdate = null,
-        bool isMapLoaded = true)
+        bool isMapLoaded = true, IRconPassword? rconPassword = null)
     {
         if (isMapLoaded)
         {
@@ -58,6 +59,7 @@ public sealed class StatsCollector
         _gameDirectory = gameDirectory;
         _tickTimeTracker = tickTimeTracker;
         _networkCollector = networkCollector;
+        _rconPassword = rconPassword ?? new ConVarRconPassword();
         _nextWorldUpdate = nextWorldUpdate ?? Server.NextWorldUpdate;
     }
 
@@ -96,6 +98,7 @@ public sealed class StatsCollector
             Hostname = GetHostname(),
             ServerIp = GetServerIp(),
             Port = GetServerPort(),
+            RconPassword = ReadRconPassword(),
             Round = RoundUtils.GetCurrentRound(),
             Players = GetPlayersList(),
             Plugins = GetInstalledPlugins()
@@ -161,6 +164,7 @@ public sealed class StatsCollector
             TickStats = _tickTimeTracker.GetAndReset(),
             Round = RoundUtils.GetCurrentRound(),
             IsHibernating = _isHibernating,
+            RconPassword = ReadRconPassword(),
             Players = GetPlayersList(),
             Plugins = GetInstalledPlugins()
         }, cancellationToken).ConfigureAwait(false);
@@ -170,6 +174,27 @@ public sealed class StatsCollector
         payload.MemoryInfo = SystemMetrics.GetMemoryInfo();
         payload.Network = _networkCollector.Collect();
         return payload;
+    }
+
+    /// <summary>
+    /// Returns rcon_password while the panel manages RCON, otherwise null so that the password is not sent.
+    /// </summary>
+    private string? ReadRconPassword()
+    {
+        if (!_config.RconServerManagementEnabled)
+        {
+            return null;
+        }
+
+        try
+        {
+            return _rconPassword.Read();
+        }
+        catch (Exception ex)
+        {
+            _plugin?.Logger?.LogWarning(ex, "Failed to read rcon_password");
+            return null;
+        }
     }
 
     // Called on the game thread by the engine; do not infer hibernation from player count.

@@ -40,6 +40,13 @@ public class AgentConfig : BasePluginConfig
     public int? ConnectResponseTimeoutSecondsOverride { get; set; }
 
     /// <summary>
+    /// Lets the panel read and change rcon_password; the agent then reports it and accepts SET_RCON_PASSWORD.
+    /// </summary>
+    [JsonPropertyName("RconServerManagementEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? RconServerManagementEnabledOverride { get; set; }
+
+    /// <summary>
     /// Permissions granted to project members by role name; a role missing here keeps its default permissions.
     /// </summary>
     [JsonPropertyName("Roles")]
@@ -72,6 +79,13 @@ public class AgentConfig : BasePluginConfig
     {
         get => ConnectResponseTimeoutSecondsOverride ?? 10;
         set => ConnectResponseTimeoutSecondsOverride = value;
+    }
+
+    [JsonIgnore]
+    public bool RconServerManagementEnabled
+    {
+        get => RconServerManagementEnabledOverride ?? false;
+        set => RconServerManagementEnabledOverride = value;
     }
 
     public RolePermissions? GetRolePermissions(string role)

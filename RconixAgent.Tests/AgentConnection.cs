@@ -21,7 +21,7 @@ internal sealed class AgentConnection : IDisposable
     private WebSocket? _socket;
     private TcpClient? _acceptedClient;
 
-    private AgentConnection(AgentConfig config, PlayerRoleManager? roleManager)
+    private AgentConnection(AgentConfig config, PlayerRoleManager? roleManager, IRconPassword? rconPassword)
     {
         _listener.Start();
         config.ServerUrl = $"ws://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/";
@@ -29,8 +29,10 @@ internal sealed class AgentConnection : IDisposable
             _ => Task.FromResult(new ConnectPayload { AuthToken = "test", AgentVersion = "test" }), NullLogger.Instance);
         PlayerCommandHandler handler = new(null!, roleManager ?? new PlayerRoleManager(config, null!, NullLogger.Instance),
             RunOnMainThread);
+        RconCommandHandler rconHandler = new(config, rconPassword ?? new FakeRconPassword(), _client.Send,
+            NullLogger.Instance, RunOnMainThread);
         _client.Disconnected += handler.OnDisconnected;
-        _client.Start(new MessageDispatcher(handler, NullLogger.Instance));
+        _client.Start(new MessageDispatcher(handler, rconHandler, NullLogger.Instance));
     }
 
     /// <summary>
@@ -38,9 +40,10 @@ internal sealed class AgentConnection : IDisposable
     /// </summary>
     public Task RanOnMainThread => _ranOnMainThread.Task.WaitAsync(Timeout);
 
-    public static async Task<AgentConnection> OpenAsync(AgentConfig config, PlayerRoleManager? roleManager = null)
+    public static async Task<AgentConnection> OpenAsync(AgentConfig config, PlayerRoleManager? roleManager = null,
+        IRconPassword? rconPassword = null)
     {
-        AgentConnection connection = new(config, roleManager);
+        AgentConnection connection = new(config, roleManager, rconPassword);
         try
         {
             TcpClient tcp = await connection._listener.AcceptTcpClientAsync().WaitAsync(Timeout);
