@@ -17,21 +17,30 @@ internal sealed class AgentConnection : IDisposable
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly AgentWebSocketClient _client;
+    private readonly TaskCompletionSource _ranOnMainThread = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private WebSocket? _socket;
     private TcpClient? _acceptedClient;
 
-    private AgentConnection(AgentConfig config)
+    private AgentConnection(AgentConfig config, PlayerRoleManager? roleManager)
     {
         _listener.Start();
         config.ServerUrl = $"ws://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/";
         _client = new AgentWebSocketClient(config,
             _ => Task.FromResult(new ConnectPayload { AuthToken = "test", AgentVersion = "test" }), NullLogger.Instance);
-        _client.Start(new MessageDispatcher(new PlayerCommandHandler(null!), NullLogger.Instance));
+        PlayerCommandHandler handler = new(null!, roleManager ?? new PlayerRoleManager(config, null!, NullLogger.Instance),
+            RunOnMainThread);
+        _client.Disconnected += handler.OnDisconnected;
+        _client.Start(new MessageDispatcher(handler, NullLogger.Instance));
     }
 
-    public static async Task<AgentConnection> OpenAsync(AgentConfig config)
+    /// <summary>
+    /// Completes once work queued for the main game thread, which runs inline here, has run.
+    /// </summary>
+    public Task RanOnMainThread => _ranOnMainThread.Task.WaitAsync(Timeout);
+
+    public static async Task<AgentConnection> OpenAsync(AgentConfig config, PlayerRoleManager? roleManager = null)
     {
-        AgentConnection connection = new(config);
+        AgentConnection connection = new(config, roleManager);
         try
         {
             TcpClient tcp = await connection._listener.AcceptTcpClientAsync().WaitAsync(Timeout);
@@ -102,6 +111,12 @@ internal sealed class AgentConnection : IDisposable
         using CancellationTokenSource timeout = new(Timeout);
         await _socket!.CloseAsync(WebSocketCloseStatus.NormalClosure, "test", timeout.Token);
         Assert.Equal(WebSocketState.Closed, _socket.State);
+    }
+
+    private void RunOnMainThread(Action action)
+    {
+        action();
+        _ranOnMainThread.TrySetResult();
     }
 
     public void Dispose()

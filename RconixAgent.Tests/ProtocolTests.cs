@@ -88,6 +88,20 @@ public class ProtocolTests
         Assert.Equal(expected, request.Reason);
     }
 
+    [Theory]
+    [InlineData("\"MODERATOR\"", "MODERATOR")]
+    [InlineData("null", null)]
+    public void GrantRoleRequestKeepsRoleAsSentByServer(string role, string? expected)
+    {
+        AgentMessage message = new(-1, MessageType.GrantRole,
+            Encoding.UTF8.GetBytes($$$"""{"steam_id":76561198000000000,"role":{{{role}}}}"""));
+        GrantRoleRequest? request = message.GetPayloadAsJsonSafe<GrantRoleRequest>();
+        Assert.NotNull(request);
+        Assert.Equal(MessageType.GrantRole, (MessageType)14);
+        Assert.Equal(76561198000000000UL, request.SteamId);
+        Assert.Equal(expected, request.Role);
+    }
+
     [Fact]
     public void Test_Header_Layout_And_Endianness()
     {

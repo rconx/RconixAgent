@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using CounterStrikeSharp.API.Core;
+using RconixAgent.Protocol.Models;
 
 namespace RconixAgent.Config;
 
@@ -10,6 +11,14 @@ namespace RconixAgent.Config;
 public class AgentConfig : BasePluginConfig
 {
     public const string PlaceholderAuthToken = "CHANGE_ME_AGENT_AUTH_TOKEN";
+
+    private static readonly Dictionary<string, RolePermissions> DefaultRoles = new(StringComparer.Ordinal)
+    {
+        ["OWNER"] = new RolePermissions { Flags = ["@css/root"], Immunity = 100 },
+        ["ADMIN"] = new RolePermissions { Immunity = 75 },
+        ["MODERATOR"] = new RolePermissions { Immunity = 50 },
+        ["VIEWER"] = new RolePermissions { Immunity = 25 }
+    };
 
     [JsonPropertyName("AuthToken")]
     public string AuthToken { get; set; } = PlaceholderAuthToken;
@@ -29,6 +38,13 @@ public class AgentConfig : BasePluginConfig
     [JsonPropertyName("ConnectResponseTimeoutSeconds")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? ConnectResponseTimeoutSecondsOverride { get; set; }
+
+    /// <summary>
+    /// Permissions granted to project members by role name; a role missing here keeps its default permissions.
+    /// </summary>
+    [JsonPropertyName("Roles")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, RolePermissions>? RolesOverride { get; set; }
 
     [JsonIgnore]
     public string ServerUrl
@@ -56,6 +72,15 @@ public class AgentConfig : BasePluginConfig
     {
         get => ConnectResponseTimeoutSecondsOverride ?? 10;
         set => ConnectResponseTimeoutSecondsOverride = value;
+    }
+
+    public RolePermissions? GetRolePermissions(string role)
+    {
+        if (RolesOverride != null && RolesOverride.TryGetValue(role, out RolePermissions? configured))
+        {
+            return configured;
+        }
+        return DefaultRoles.GetValueOrDefault(role);
     }
 
     [JsonIgnore]

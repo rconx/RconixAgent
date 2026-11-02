@@ -29,6 +29,9 @@ public sealed class MessageDispatcher
             case MessageType.KickPlayer:
                 _playerCommandHandler.HandleKickPlayer(message);
                 break;
+            case MessageType.GrantRole:
+                _playerCommandHandler.HandleGrantRole(message);
+                break;
             default:
                 _logger.LogWarning("No handler registered for message type {Type} ({TypeCode})", message.Type, message.TypeCode);
                 break;
