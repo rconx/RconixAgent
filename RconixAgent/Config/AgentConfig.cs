@@ -14,10 +14,10 @@ public class AgentConfig : BasePluginConfig
 
     private static readonly Dictionary<string, RolePermissions> DefaultRoles = new(StringComparer.Ordinal)
     {
-        [MemberRole.OWNER] = new RolePermissions { Flags = ["@css/root"], Immunity = 100 },
-        [MemberRole.ADMIN] = new RolePermissions { Immunity = 75 },
-        [MemberRole.MODERATOR] = new RolePermissions { Immunity = 50 },
-        [MemberRole.VIEWER] = new RolePermissions { Immunity = 25 }
+        ["OWNER"] = new RolePermissions { Flags = ["@css/root"], Immunity = 100 },
+        ["ADMIN"] = new RolePermissions { Immunity = 75 },
+        ["MODERATOR"] = new RolePermissions { Immunity = 50 },
+        ["VIEWER"] = new RolePermissions { Immunity = 25 }
     };
 
     [JsonPropertyName("AuthToken")]

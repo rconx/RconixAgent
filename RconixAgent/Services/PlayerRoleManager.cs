@@ -32,7 +32,7 @@ public sealed class PlayerRoleManager
         RolePermissions? permissions = _config.GetRolePermissions(role);
         if (permissions == null)
         {
-            _logger.LogWarning("Cannot grant unknown role {Role} to player {SteamId} (you might want to update the agent)", role, steamId);
+            _logger.LogWarning("Cannot grant unknown role {Role} to player {SteamId} (you might want to add this role to your agent plugin configuration)", role, steamId);
             return;
         }
 
