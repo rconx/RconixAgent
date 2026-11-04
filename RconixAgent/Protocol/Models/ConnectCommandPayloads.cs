@@ -36,6 +36,12 @@ public sealed class ConnectPayload
     public int? Port { get; set; }
 
     /// <summary>
+    /// Whether RconServerManagementEnabled is on, so the panel may manage RCON even before a password is set.
+    /// </summary>
+    [JsonPropertyName("rcon_management_enabled")]
+    public bool RconManagementEnabled { get; set; }
+
+    /// <summary>
     /// Sent only while RconServerManagementEnabled is on; empty when rcon_password is not set.
     /// </summary>
     [JsonPropertyName("rcon_password")]

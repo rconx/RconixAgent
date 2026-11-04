@@ -98,6 +98,7 @@ public sealed class StatsCollector
             Hostname = GetHostname(),
             ServerIp = GetServerIp(),
             Port = GetServerPort(),
+            RconManagementEnabled = _config.RconServerManagementEnabled,
             RconPassword = ReadRconPassword(),
             Round = RoundUtils.GetCurrentRound(),
             Players = GetPlayersList(),
