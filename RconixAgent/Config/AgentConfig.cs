@@ -84,7 +84,7 @@ public class AgentConfig : BasePluginConfig
     [JsonIgnore]
     public bool RconServerManagementEnabled
     {
-        get => RconServerManagementEnabledOverride ?? false;
+        get => RconServerManagementEnabledOverride ?? true;
         set => RconServerManagementEnabledOverride = value;
     }
 

@@ -59,7 +59,7 @@ public sealed class StatsCollector
         _gameDirectory = gameDirectory;
         _tickTimeTracker = tickTimeTracker;
         _networkCollector = networkCollector;
-        _rconPassword = rconPassword ?? new ConVarRconPassword();
+        _rconPassword = rconPassword ?? ConVarRconPassword.Instance;
         _nextWorldUpdate = nextWorldUpdate ?? Server.NextWorldUpdate;
     }
 

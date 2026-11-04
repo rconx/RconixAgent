@@ -46,7 +46,8 @@ public sealed class HandlerTests
     public async Task SetRconPasswordIsRefusedWhileManagementIsDisabled()
     {
         FakeRconPassword rconPassword = new("old-password");
-        using AgentConnection agent = await AgentConnection.OpenAsync(new AgentConfig(), rconPassword: rconPassword);
+        using AgentConnection agent = await AgentConnection.OpenAsync(
+            new AgentConfig { RconServerManagementEnabled = false }, rconPassword: rconPassword);
 
         await agent.SendAsync(SetRconPassword(-8, """{"password":"Xv8q-2LmT-r9Wd-Kp4z"}"""));
 

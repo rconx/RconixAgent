@@ -4,7 +4,13 @@ namespace RconixAgent.Services;
 
 public sealed class ConVarRconPassword : IRconPassword
 {
+    public static readonly ConVarRconPassword Instance = new();
+
     private const string ConVarName = "rcon_password";
+
+    private ConVarRconPassword()
+    {
+    }
 
     public string Read() => ConVar.Find(ConVarName)?.StringValue ?? string.Empty;
 
