@@ -9,13 +9,16 @@ namespace RconixAgent.Handlers;
 public sealed class MessageDispatcher
 {
     private readonly PlayerCommandHandler _playerCommandHandler;
+    private readonly RconCommandHandler _rconCommandHandler;
     private readonly ILogger _logger;
 
     public MessageDispatcher(
         PlayerCommandHandler playerCommandHandler,
+        RconCommandHandler rconCommandHandler,
         ILogger logger)
     {
         _playerCommandHandler = playerCommandHandler;
+        _rconCommandHandler = rconCommandHandler;
         _logger = logger;
     }
 
@@ -31,6 +34,9 @@ public sealed class MessageDispatcher
                 break;
             case MessageType.GrantRole:
                 _playerCommandHandler.HandleGrantRole(message);
+                break;
+            case MessageType.SetRconPassword:
+                _rconCommandHandler.HandleSetRconPassword(message);
                 break;
             default:
                 _logger.LogWarning("No handler registered for message type {Type} ({TypeCode})", message.Type, message.TypeCode);

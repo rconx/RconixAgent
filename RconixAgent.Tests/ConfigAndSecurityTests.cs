@@ -19,6 +19,16 @@ public class ConfigAndSecurityTests
         AgentConfig config = new();
         Assert.Equal("ws://localhost:8080/cs2/cssharp", config.ServerUrl);
         Assert.Equal(60, config.ReportIntervalSeconds);
+        Assert.True(config.RconServerManagementEnabled);
+    }
+
+    [Fact]
+    public void RconServerManagementIsDisabledFromTheConfigFile()
+    {
+        AgentConfig? config = JsonSerializer.Deserialize<AgentConfig>(
+            """{"AuthToken":"existing-token","RconServerManagementEnabled":false}""");
+        Assert.NotNull(config);
+        Assert.False(config.RconServerManagementEnabled);
     }
 
     [Fact]

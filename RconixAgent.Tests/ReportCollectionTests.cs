@@ -28,6 +28,29 @@ public class ReportCollectionTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReportCarriesTheRconPasswordOnlyWhileManagementIsEnabled(bool enabled)
+    {
+        Queue<Action> worldUpdates = new();
+        StatsCollector stats = new(null!, new AgentConfig { RconServerManagementEnabled = enabled }, "",
+            new TickTimeTracker(), new NetworkCollector(() => new Dictionary<string, NetworkInfo>()),
+            worldUpdates.Enqueue, rconPassword: new FakeRconPassword("Xv8q-2LmT-r9Wd-Kp4z"));
+        stats.Reset();
+
+        Task<ReportPayload> pending = stats.GetReportPayload();
+        worldUpdates.Dequeue()();
+        ReportPayload report = await pending;
+
+        using JsonDocument json = JsonDocument.Parse(AgentMessage.CreateJson(1, MessageType.Report, report).Payload);
+        Assert.Equal(enabled, json.RootElement.TryGetProperty("rcon_password", out JsonElement password));
+        if (enabled)
+        {
+            Assert.Equal("Xv8q-2LmT-r9Wd-Kp4z", password.GetString());
+        }
+    }
+
     [Fact]
     public async Task ReportMethodDispatchesGameReadsAndReturnsCompletedPayloadOffThread()
     {

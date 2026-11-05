@@ -65,6 +65,31 @@ public class ProtocolTests
         Assert.Equal(1, round.GetProperty("t_score").GetInt32());
     }
 
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(true, "Xv8q-2LmT-r9Wd-Kp4z")]
+    [InlineData(false, null)]
+    public void ConnectAlwaysTellsWhetherRconIsManagedAndSendsThePasswordOnlyWhenKnown(bool managed,
+        string? password)
+    {
+        ConnectPayload payload = new()
+        {
+            AuthToken = "token",
+            AgentVersion = "1.0.0",
+            RconManagementEnabled = managed,
+            RconPassword = password
+        };
+        AgentMessage message = AgentMessage.CreateJson(1, MessageType.Connect, payload);
+
+        using JsonDocument json = JsonDocument.Parse(message.Payload);
+        Assert.Equal(managed, json.RootElement.GetProperty("rcon_management_enabled").GetBoolean());
+        Assert.Equal(password != null, json.RootElement.TryGetProperty("rcon_password", out JsonElement sent));
+        if (password != null)
+        {
+            Assert.Equal(password, sent.GetString());
+        }
+    }
+
     [Fact]
     public void RoundStartIsSentAsItsOwnMessageType()
     {
