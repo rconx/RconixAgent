@@ -1,7 +1,6 @@
-using CounterStrikeSharp.API;
-using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.ValveConstants.Protobuf;
 using Microsoft.Extensions.Logging;
+using RconixAgent.Game;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
 using RconixAgent.Services;
@@ -10,23 +9,20 @@ namespace RconixAgent.Handlers;
 
 /// <summary>
 /// Handles player management messages (KICK_PLAYER, GRANT_ROLE) received from the WebSocket server.
+/// Called on the WebSocket receiving thread, where requests are parsed and validated; the player lookups, kicks and
+/// admin data changes are posted to the main game thread, which also logs their outcome.
 /// </summary>
 public sealed class PlayerCommandHandler
 {
-    private readonly BasePlugin _plugin;
+    private readonly IGameServer _game;
     private readonly PlayerRoleManager _roleManager;
-    private readonly Action<Action> _runOnMainThread;
+    private readonly ILogger _logger;
 
-    public PlayerCommandHandler(BasePlugin plugin, PlayerRoleManager roleManager)
-        : this(plugin, roleManager, Server.NextWorldUpdate)
+    public PlayerCommandHandler(IGameServer game, PlayerRoleManager roleManager, ILogger logger)
     {
-    }
-
-    internal PlayerCommandHandler(BasePlugin plugin, PlayerRoleManager roleManager, Action<Action> runOnMainThread)
-    {
-        _plugin = plugin;
+        _game = game;
         _roleManager = roleManager;
-        _runOnMainThread = runOnMainThread;
+        _logger = logger;
     }
 
     public void HandleKickPlayer(AgentMessage message)
@@ -34,12 +30,39 @@ public sealed class PlayerCommandHandler
         KickPlayerRequest? req = message.GetPayloadAsJsonSafe<KickPlayerRequest>();
         if (req == null || req.SteamId == 0)
         {
-            _plugin.Logger.LogWarning("Failed to parse KICK_PLAYER request: {Body}", message.GetPayloadAsString());
+            _logger.LogWarning("Failed to parse KICK_PLAYER request: {Body}", message.GetPayloadAsString());
             return;
         }
 
-        // Player entities and server commands must be accessed on the main game thread
-        _runOnMainThread(() => KickPlayer(req.SteamId, req.Reason));
+        ulong steamId = req.SteamId;
+        string? reason = req.Reason;
+        NetworkDisconnectionReason? disconnectionReason = ToDisconnectionReason(reason);
+        _game.RunOnGameThread(() =>
+        {
+            try
+            {
+                GamePlayer? player = _game.FindPlayer(steamId);
+                if (player == null)
+                {
+                    _logger.LogWarning("Cannot kick player {SteamId}: player is not on the server", steamId);
+                    return;
+                }
+
+                _game.KickPlayer(player.Slot, disconnectionReason ?? NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED);
+                if (disconnectionReason.HasValue)
+                {
+                    _logger.LogInformation("Kicked player {SteamId}. Reason: {Reason}", steamId, reason);
+                }
+                else
+                {
+                    _logger.LogWarning("Kicked player {SteamId} due to reason: {Reason} (the reason is unknown, you might want to update the agent)", steamId, reason);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to kick player {SteamId}", steamId);
+            }
+        });
     }
 
     public void HandleGrantRole(AgentMessage message)
@@ -47,54 +70,62 @@ public sealed class PlayerCommandHandler
         GrantRoleRequest? req = message.GetPayloadAsJsonSafe<GrantRoleRequest>();
         if (req == null || req.SteamId == 0)
         {
-            _plugin.Logger.LogWarning("Failed to parse GRANT_ROLE request: {Body}", message.GetPayloadAsString());
+            _logger.LogWarning("Failed to parse GRANT_ROLE request: {Body}", message.GetPayloadAsString());
             return;
         }
 
-        // Admin data and player entities must be accessed on the main game thread
-        _runOnMainThread(() => GrantRole(req.SteamId, req.Role));
-    }
-
-    /// <summary>
-    /// Revokes every granted role once the connection is lost, as the server cannot report roles revoked meanwhile;
-    /// it sends the current roles of the players on the server when the agent connects again.
-    /// </summary>
-    public void OnDisconnected(object? sender, EventArgs e)
-    {
-        _runOnMainThread(_roleManager.RevokeAll);
-    }
-
-    private void GrantRole(ulong steamId, string? role)
-    {
-        if (role != null && Utilities.GetPlayerFromSteamId64(steamId) is not { IsValid: true })
+        ulong steamId = req.SteamId;
+        string? role = req.Role;
+        if (role == null)
         {
-            _plugin.Logger.LogWarning("Cannot grant role {Role} to player {SteamId}: player is not on the server", role, steamId);
+            RevokeRole(steamId);
             return;
         }
 
-        _roleManager.Grant(steamId, role);
-    }
-
-    private void KickPlayer(ulong steamId, string? reason)
-    {
-        CCSPlayerController? player = Utilities.GetPlayerFromSteamId64(steamId);
-        if (player == null || !player.IsValid)
+        if (!_roleManager.IsKnownRole(role))
         {
-            _plugin.Logger.LogWarning("Cannot kick player {SteamId}: player is not on the server", steamId);
+            _logger.LogWarning("Cannot grant unknown role {Role} to player {SteamId} (you might want to add this role to your agent plugin configuration)", role, steamId);
+            // The player keeps no role the server no longer grants them
+            RevokeRole(steamId);
             return;
         }
 
-        NetworkDisconnectionReason? disconnectionReason = ToDisconnectionReason(reason);
-        player.Disconnect(disconnectionReason ?? NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED);
+        _game.RunOnGameThread(() =>
+        {
+            try
+            {
+                if (_game.FindPlayer(steamId) == null)
+                {
+                    _logger.LogWarning("Cannot grant role {Role} to player {SteamId}: player is not on the server", role, steamId);
+                    return;
+                }
 
-        if (disconnectionReason.HasValue)
+                _roleManager.Grant(steamId, role);
+                _logger.LogInformation("Granted role {Role} to player {SteamId}", role, steamId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to grant role {Role} to player {SteamId}", role, steamId);
+            }
+        });
+    }
+
+    private void RevokeRole(ulong steamId)
+    {
+        _game.RunOnGameThread(() =>
         {
-            _plugin.Logger.LogInformation("Kicked player {SteamId}. Reason: {Reason}", steamId, reason);
-        }
-        else
-        {
-            _plugin.Logger.LogWarning("Kicked player {SteamId} due to reason: {Reason} (the reason is unknown, you might want to update the agent)", steamId, reason);
-        }
+            try
+            {
+                if (_roleManager.Revoke(steamId))
+                {
+                    _logger.LogInformation("Revoked the role of player {SteamId}", steamId);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to revoke the role of player {SteamId}", steamId);
+            }
+        });
     }
 
     private static NetworkDisconnectionReason? ToDisconnectionReason(string? reason)

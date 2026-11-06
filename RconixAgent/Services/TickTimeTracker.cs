@@ -1,6 +1,6 @@
 using System;
 using System.Diagnostics;
-using CounterStrikeSharp.API.Core;
+using RconixAgent.Game;
 using RconixAgent.Protocol.Models;
 
 namespace RconixAgent.Services;
@@ -16,7 +16,6 @@ public sealed class TickTimeTracker
     // Keep these bounds and the overflow bucket aligned with the server's p99 calculation.
     private static readonly int[] WorkBucketUpperBoundsUs = [500, 1000, 2000, 3000, 4000, 6000, 8000, 12000, 15625];
 
-    private readonly Func<long> _getTimestamp;
     private bool _isCollecting;
     private long? _lastTickTimestamp;
     private long? _workStartTimestamp;
@@ -26,13 +25,18 @@ public sealed class TickTimeTracker
     private long _workMaxUs;
     private int[] _workHistogram = new int[10];
 
-    public TickTimeTracker() : this(Stopwatch.GetTimestamp)
+    /// <summary>
+    /// Subscribes to the tick events of the game server. Must be called on the main game thread.
+    /// </summary>
+    public TickTimeTracker(IGameServer game)
     {
-    }
+        game.Tick += (_, e) => OnTick(e.Timestamp);
+        game.EntityThinkStarted += (_, e) => OnEntityThinkStarted(e.Timestamp);
+        game.EntityThinkEnded += (_, e) => OnEntityThinkEnded(e.Timestamp);
 
-    internal TickTimeTracker(Func<long> getTimestamp)
-    {
-        _getTimestamp = getTimestamp;
+        // Drop pause gaps and any unfinished measurement, retaining completed samples for the report.
+        game.HibernationChanged += (_, _) => ResetTickTimestamps();
+        game.MapStarted += (_, _) => ResetTickTimestamps();
     }
 
     /// <summary>
@@ -54,25 +58,13 @@ public sealed class TickTimeTracker
         ResetTickTimestamps();
     }
 
-    public void Register(BasePlugin plugin)
-    {
-        plugin.RegisterListener<Listeners.OnTick>(OnTick);
-        plugin.RegisterListener<Listeners.OnServerPreEntityThink>(OnPreEntityThink);
-        plugin.RegisterListener<Listeners.OnServerPostEntityThink>(OnPostEntityThink);
-
-        // Drop pause gaps and any unfinished measurement, retaining completed samples for the report.
-        plugin.RegisterListener<Listeners.OnServerHibernationUpdate>(_ => ResetTickTimestamps());
-        plugin.RegisterListener<Listeners.OnMapStart>(_ => ResetTickTimestamps());
-    }
-
-    internal void OnTick()
+    private void OnTick(long now)
     {
         if (!_isCollecting)
         {
             return;
         }
 
-        long now = _getTimestamp();
         if (_lastTickTimestamp is long previous && now - previous > LateTickThreshold)
         {
             _late++;
@@ -80,21 +72,21 @@ public sealed class TickTimeTracker
         _lastTickTimestamp = now;
     }
 
-    internal void OnPreEntityThink()
+    private void OnEntityThinkStarted(long now)
     {
         if (_isCollecting)
         {
-            _workStartTimestamp = _getTimestamp();
+            _workStartTimestamp = now;
         }
     }
 
-    internal void OnPostEntityThink()
+    private void OnEntityThinkEnded(long now)
     {
         if (!_isCollecting || _workStartTimestamp is not long startedAt)
         {
             return;
         }
-        long elapsed = _getTimestamp() - startedAt;
+        long elapsed = now - startedAt;
         _workStartTimestamp = null;
 
         double workMicroseconds = elapsed * 1_000_000.0 / Stopwatch.Frequency;
@@ -111,7 +103,7 @@ public sealed class TickTimeTracker
         _workHistogram[bucket]++;
     }
 
-    internal void ResetTickTimestamps()
+    private void ResetTickTimestamps()
     {
         _lastTickTimestamp = null;
         _workStartTimestamp = null;

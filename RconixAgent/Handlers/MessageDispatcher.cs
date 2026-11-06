@@ -5,6 +5,7 @@ namespace RconixAgent.Handlers;
 
 /// <summary>
 /// Routes incoming WebSocket messages to appropriate handlers and dispatches responses.
+/// Called on the WebSocket receiving thread; the handlers post only their game actions to the main game thread.
 /// </summary>
 public sealed class MessageDispatcher
 {

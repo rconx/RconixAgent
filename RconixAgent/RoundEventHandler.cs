@@ -1,38 +1,36 @@
-using CounterStrikeSharp.API.Core;
+using RconixAgent.Game;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
 using RconixAgent.Services;
-using RconixAgent.Utils;
 
 namespace RconixAgent;
 
 /// <summary>
 /// Handles round start game events, forwarding the round number and team scores to the WebSocket server.
+/// The events are raised on the main game thread, where the handler only reads the round and queues it for sending.
 /// </summary>
 public sealed class RoundEventHandler
 {
-    private readonly BasePlugin _plugin;
+    private readonly IGameServer _game;
     private readonly AgentWebSocketClient _wsClient;
 
-    public RoundEventHandler(BasePlugin plugin, AgentWebSocketClient wsClient)
+    public RoundEventHandler(IGameServer game, AgentWebSocketClient wsClient)
     {
-        _plugin = plugin;
+        _game = game;
         _wsClient = wsClient;
     }
 
     public void Register()
     {
-        _plugin.RegisterEventHandler<EventRoundStart>(OnRoundStart);
+        _game.RoundStarted += OnRoundStart;
     }
 
-    private HookResult OnRoundStart(EventRoundStart @event, GameEventInfo info)
+    private void OnRoundStart(object? sender, EventArgs e)
     {
-        RoundInfo? round = RoundUtils.GetCurrentRound();
+        RoundInfo? round = _game.GetCurrentRound();
         if (round != null)
         {
             _wsClient.Send(MessageType.RoundStart, round);
         }
-
-        return HookResult.Continue;
     }
 }

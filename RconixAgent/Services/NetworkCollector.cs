@@ -8,17 +8,7 @@ namespace RconixAgent.Services;
 /// </summary>
 public sealed class NetworkCollector
 {
-    private readonly Func<IReadOnlyDictionary<string, NetworkInfo>> _readCounters;
     private IReadOnlyDictionary<string, NetworkInfo>? _previous;
-
-    public NetworkCollector() : this(ReadCounters)
-    {
-    }
-
-    public NetworkCollector(Func<IReadOnlyDictionary<string, NetworkInfo>> readCounters)
-    {
-        _readCounters = readCounters;
-    }
 
     /// <summary>
     /// Drops the old reporting window, including traffic while disconnected.
@@ -26,30 +16,15 @@ public sealed class NetworkCollector
     public void Reset() => _previous = null;
 
     /// <summary>
-    /// Returns interval bytes and advances the baseline. The first sample establishes
+    /// Returns interval bytes of the host interfaces and advances the baseline. The first sample establishes
     /// a baseline and returns zero; unavailable counters return null and reset it.
     /// </summary>
     public NetworkInfo? Collect()
     {
+        IReadOnlyDictionary<string, NetworkInfo> counters;
         try
         {
-            IReadOnlyDictionary<string, NetworkInfo> current = _readCounters();
-            NetworkInfo result = new();
-            if (_previous != null)
-            {
-                foreach (KeyValuePair<string, NetworkInfo> entry in current)
-                {
-                    if (_previous.TryGetValue(entry.Key, out NetworkInfo? previous))
-                    {
-                        // A reset or rollover starts a new baseline for that direction.
-                        result.InBytes += Math.Max(0, entry.Value.InBytes - previous.InBytes);
-                        result.OutBytes += Math.Max(0, entry.Value.OutBytes - previous.OutBytes);
-                    }
-                }
-            }
-
-            _previous = current;
-            return result;
+            counters = ReadCounters();
         }
         catch (NetworkInformationException)
         {
@@ -61,9 +36,34 @@ public sealed class NetworkCollector
             Reset();
             return null;
         }
+
+        return Collect(counters);
     }
 
-    private static IReadOnlyDictionary<string, NetworkInfo> ReadCounters()
+    /// <summary>
+    /// Returns bytes transferred since the previous interface counters and makes these counters the new baseline.
+    /// </summary>
+    internal NetworkInfo Collect(IReadOnlyDictionary<string, NetworkInfo> counters)
+    {
+        NetworkInfo result = new();
+        if (_previous != null)
+        {
+            foreach (KeyValuePair<string, NetworkInfo> entry in counters)
+            {
+                if (_previous.TryGetValue(entry.Key, out NetworkInfo? previous))
+                {
+                    // A reset or rollover starts a new baseline for that direction.
+                    result.InBytes += Math.Max(0, entry.Value.InBytes - previous.InBytes);
+                    result.OutBytes += Math.Max(0, entry.Value.OutBytes - previous.OutBytes);
+                }
+            }
+        }
+
+        _previous = counters;
+        return result;
+    }
+
+    private static Dictionary<string, NetworkInfo> ReadCounters()
     {
         Dictionary<string, NetworkInfo> counters = new(StringComparer.Ordinal);
         foreach (NetworkInterface networkInterface in NetworkInterface.GetAllNetworkInterfaces())
