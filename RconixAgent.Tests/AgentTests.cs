@@ -169,6 +169,11 @@ public sealed class AgentTests : IDisposable
         ServerConnection connection = await _server.AcceptAsync();
         AgentMessage connect = await _gameThread.RunUntilAsync(connection.ReceiveAsync(MessageType.Connect));
         await connection.RespondAsync(connect, new ConnectResponse { Success = true });
+
+        // Messages are dropped until the agent has handled the CONNECT response. A request it refuses at once is
+        // handled after that response and answered only once registered, so its answer shows the agent is registered.
+        await connection.SendAsync(Message(MessageType.SetRconPassword, "{}", messageId: short.MinValue));
+        Assert.Equal(short.MinValue, (await connection.ReceiveAsync(MessageType.SetRconPassword)).MessageId);
         return connection;
     }
 
