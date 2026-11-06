@@ -145,6 +145,8 @@ public sealed class StatsCollector
         {
             MaxPlayersLimit = GetMaxPlayers(),
             Map = GetCurrentMap(),
+            Hostname = GetHostname(),
+            ServerIp = GetServerIp(),
             TickStats = _tickTimeTracker.GetAndReset(),
             Round = _game.GetCurrentRound(),
             IsHibernating = _isHibernating,

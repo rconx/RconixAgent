@@ -72,6 +72,8 @@ public sealed class PayloadContractTests
             MemoryInfo = Memory(),
             MaxPlayersLimit = 10,
             Map = "de_dust2",
+            Hostname = "Rconix #1",
+            ServerIp = "203.0.113.5",
             TickStats = new TickStatsInfo
             {
                 Count = 3840,
@@ -89,7 +91,7 @@ public sealed class PayloadContractTests
 
         AssertJson(
             "{\"is_hibernating\":false,\"cpu_usage\":3.25,\"memory_info\":" + MemoryJson + ",\"max_players_limit\":10," +
-            "\"map\":\"de_dust2\",\"tick_stats\":{\"count\":3840,\"late\":2,\"work_sum_us\":9600000,\"work_max_us\":14200," +
+            "\"map\":\"de_dust2\",\"hostname\":\"Rconix #1\",\"server_ip\":\"203.0.113.5\",\"tick_stats\":{\"count\":3840,\"late\":2,\"work_sum_us\":9600000,\"work_max_us\":14200," +
             "\"work_histogram\":[0,12,900,1800,800,250,60,15,2,1]},\"round\":{\"number\":13,\"ct_score\":7,\"t_score\":5}," +
             "\"network\":{\"in_bytes\":5000000000,\"out_bytes\":8000000000},\"rcon_password\":\"\"," +
             "\"players\":[" + PlayerJson + "],\"plugins\":[" + PluginJson + "]}",

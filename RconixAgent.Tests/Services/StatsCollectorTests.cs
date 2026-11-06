@@ -213,6 +213,8 @@ public sealed class StatsCollectorTests : IDisposable
         _game.MaxPlayers.Returns(10);
         _game.GetCurrentRound().Returns(RoundInfo.FromRoundsPlayed(12, 7, 5));
         _game.GetConVar("rcon_password").Returns("Xv8q-2LmT");
+        _game.GetConVar("hostname").Returns("  Rconix #1  ");
+        _game.GetConVar("net_public_adr").Returns("203.0.113.5");
         StatsCollector collector = CreateCollector();
 
         Task<ReportPayload> pending = collector.GetReportPayload();
@@ -221,6 +223,8 @@ public sealed class StatsCollectorTests : IDisposable
 
         Assert.True(readOnGameThread);
         Assert.Equal("de_dust2", report.Map);
+        Assert.Equal("Rconix #1", report.Hostname);
+        Assert.Equal("203.0.113.5", report.ServerIp);
         Assert.Equal(10, report.MaxPlayersLimit);
         Assert.Equal(13, report.Round?.Number);
         Assert.Equal("Xv8q-2LmT", report.RconPassword);

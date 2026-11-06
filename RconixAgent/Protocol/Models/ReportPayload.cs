@@ -22,6 +22,12 @@ public sealed class ReportPayload
     [JsonPropertyName("map")]
     public string? Map { get; set; }
 
+    [JsonPropertyName("hostname")]
+    public string? Hostname { get; set; }
+
+    [JsonPropertyName("server_ip")]
+    public string? ServerIp { get; set; }
+
     [JsonPropertyName("tick_stats")]
     public TickStatsInfo? TickStats { get; set; }
 
