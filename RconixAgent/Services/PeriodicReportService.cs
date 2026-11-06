@@ -1,9 +1,9 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using CounterStrikeSharp.API;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Config;
+using RconixAgent.Game;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
 
@@ -18,6 +18,7 @@ public sealed class PeriodicReportService : IDisposable
     private readonly AgentConfig _config;
     private readonly StatsCollector _statsCollector;
     private readonly AgentWebSocketClient _wsClient;
+    private readonly IGameServer _game;
     private readonly ILogger _logger;
     private readonly SemaphoreSlim _collectionLock = new(1, 1);
     private Timer? _timer;
@@ -26,11 +27,12 @@ public sealed class PeriodicReportService : IDisposable
     private volatile bool _isDisposed;
 
     public PeriodicReportService(AgentConfig config, StatsCollector statsCollector,
-        AgentWebSocketClient wsClient, ILogger logger)
+        AgentWebSocketClient wsClient, IGameServer game, ILogger logger)
     {
         _config = config;
         _statsCollector = statsCollector;
         _wsClient = wsClient;
+        _game = game;
         _logger = logger;
     }
 
@@ -52,7 +54,7 @@ public sealed class PeriodicReportService : IDisposable
     private void QueueConnectionChange(Action callback)
     {
         int version = Interlocked.Increment(ref _connectionVersion);
-        Server.NextWorldUpdate(() =>
+        _game.RunOnGameThread(() =>
         {
             if (!_isDisposed && version == Volatile.Read(ref _connectionVersion))
             {

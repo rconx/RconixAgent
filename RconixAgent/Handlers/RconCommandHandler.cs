@@ -1,42 +1,38 @@
-using CounterStrikeSharp.API;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Config;
+using RconixAgent.Game;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
-using RconixAgent.Services;
 
 namespace RconixAgent.Handlers;
 
 /// <summary>
 /// Handles SET_RCON_PASSWORD, which the panel sends to change rcon_password, and answers it with the same message ID.
+/// Called on the WebSocket receiving thread, where requests are validated and refused; the convar write is posted to
+/// the main game thread, which also logs it and queues the response, serialized in advance.
 /// </summary>
 public sealed class RconCommandHandler
 {
-    internal const int MaxPasswordLength = 64;
-    internal const string ManagementDisabledError = "RCON server management is disabled in the agent config";
-    internal const string InvalidPasswordError =
-        "The password must have at most 64 printable characters without spaces, quotes or semicolons";
-    internal const string WriteFailedError = "Failed to change rcon_password";
+    private const string RconPasswordConVar = "rcon_password";
+    private const int MaxPasswordLength = 64;
+
+    private static readonly byte[] SuccessResponse = Response(null);
+    private static readonly byte[] ManagementDisabledResponse = Response("RCON server management is disabled in the agent config");
+    private static readonly byte[] InvalidPasswordResponse =
+        Response("The password must have at most 64 printable characters without spaces, quotes or semicolons");
+    private static readonly byte[] WriteFailedResponse = Response("Failed to change rcon_password");
 
     private readonly AgentConfig _config;
-    private readonly IRconPassword _rconPassword;
+    private readonly IGameServer _game;
     private readonly Action<AgentMessage> _send;
     private readonly ILogger _logger;
-    private readonly Action<Action> _runOnMainThread;
 
-    public RconCommandHandler(AgentConfig config, IRconPassword rconPassword, Action<AgentMessage> send, ILogger logger)
-        : this(config, rconPassword, send, logger, Server.NextWorldUpdate)
-    {
-    }
-
-    internal RconCommandHandler(AgentConfig config, IRconPassword rconPassword, Action<AgentMessage> send,
-        ILogger logger, Action<Action> runOnMainThread)
+    public RconCommandHandler(AgentConfig config, IGameServer game, Action<AgentMessage> send, ILogger logger)
     {
         _config = config;
-        _rconPassword = rconPassword;
+        _game = game;
         _send = send;
         _logger = logger;
-        _runOnMainThread = runOnMainThread;
     }
 
     public void HandleSetRconPassword(AgentMessage message)
@@ -44,7 +40,7 @@ public sealed class RconCommandHandler
         if (!_config.RconServerManagementEnabled)
         {
             _logger.LogWarning("Refused to change rcon_password: RconServerManagementEnabled is off");
-            Respond(message, ManagementDisabledError);
+            Respond(message, ManagementDisabledResponse);
             return;
         }
 
@@ -52,15 +48,14 @@ public sealed class RconCommandHandler
         if (password == null || !IsValidPassword(password))
         {
             _logger.LogWarning("Refused to change rcon_password: the requested password is invalid");
-            Respond(message, InvalidPasswordError);
+            Respond(message, InvalidPasswordResponse);
             return;
         }
 
-        // Convars must be written on the main game thread
-        _runOnMainThread(() => WritePassword(message, password));
+        _game.RunOnGameThread(() => WritePassword(message, password));
     }
 
-    internal static bool IsValidPassword(string password) =>
+    private static bool IsValidPassword(string password) =>
         password.Length <= MaxPasswordLength && password.All(IsAllowedCharacter);
 
     private static bool IsAllowedCharacter(char character) =>
@@ -70,12 +65,12 @@ public sealed class RconCommandHandler
     {
         try
         {
-            _rconPassword.Write(password);
+            _game.SetConVar(RconPasswordConVar, password);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to change rcon_password");
-            Respond(message, WriteFailedError);
+            Respond(message, WriteFailedResponse);
             return;
         }
 
@@ -87,12 +82,13 @@ public sealed class RconCommandHandler
         {
             _logger.LogInformation("rcon_password was changed by the panel");
         }
-        Respond(message, null);
+        Respond(message, SuccessResponse);
     }
 
-    private void Respond(AgentMessage request, string? error)
-    {
-        SetRconPasswordResponse response = new() { Success = error == null, Error = error };
-        _send(AgentMessage.CreateJson(request.MessageId, MessageType.SetRconPassword, response));
-    }
+    private void Respond(AgentMessage request, byte[] response) =>
+        _send(new AgentMessage(request.MessageId, MessageType.SetRconPassword, response));
+
+    private static byte[] Response(string? error) => AgentMessage
+        .CreateJson(0, MessageType.SetRconPassword, new SetRconPasswordResponse { Success = error == null, Error = error })
+        .Payload;
 }

@@ -1,0 +1,40 @@
+namespace RconixAgent.Game;
+
+/// <param name="timestamp">Stopwatch timestamp of when the engine raised the event.</param>
+public sealed class TickEventArgs(long timestamp) : EventArgs
+{
+    public long Timestamp { get; } = timestamp;
+}
+
+public sealed class HibernationChangedEventArgs(bool isHibernating) : EventArgs
+{
+    public bool IsHibernating { get; } = isHibernating;
+}
+
+public sealed class MapStartedEventArgs(string mapName) : EventArgs
+{
+    public string MapName { get; } = mapName;
+}
+
+public sealed class PlayerConnectedEventArgs(GamePlayer player) : EventArgs
+{
+    public GamePlayer Player { get; } = player;
+}
+
+/// <param name="player">The disconnecting player, or null if the player is no longer known.</param>
+/// <param name="userId">User ID of the disconnecting player.</param>
+/// <param name="reason">Network disconnection reason code.</param>
+public sealed class PlayerDisconnectedEventArgs(GamePlayer? player, int userId, int reason) : EventArgs
+{
+    public GamePlayer? Player { get; } = player;
+    public int UserId { get; } = userId;
+    public int Reason { get; } = reason;
+}
+
+/// <param name="player">The chatting player, or null if the player is not known.</param>
+public sealed class PlayerChatEventArgs(GamePlayer? player, string message, bool isTeamOnly) : EventArgs
+{
+    public GamePlayer? Player { get; } = player;
+    public string Message { get; } = message;
+    public bool IsTeamOnly { get; } = isTeamOnly;
+}

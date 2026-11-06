@@ -3,17 +3,11 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
-using CounterStrikeSharp.API;
-using CounterStrikeSharp.API.Core;
-using CounterStrikeSharp.API.Core.Plugin.Host;
-using CounterStrikeSharp.API.Modules.Cvars;
-using CounterStrikeSharp.API.Modules.Entities;
-using CounterStrikeSharp.API.Modules.Utils;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Config;
+using RconixAgent.Game;
 using RconixAgent.Protocol.Models;
 using RconixAgent.Utils;
 
@@ -24,43 +18,41 @@ namespace RconixAgent.Services;
 /// </summary>
 public sealed class StatsCollector
 {
-    private readonly BasePlugin _plugin;
+    private const string RconPasswordConVar = "rcon_password";
+
+    private readonly IGameServer _game;
     private readonly AgentConfig _config;
+    private readonly string _agentVersion;
+    private readonly ILogger _logger;
     private readonly string _gameDirectory;
     private readonly TickTimeTracker _tickTimeTracker;
-    private readonly NetworkCollector _networkCollector;
-    private readonly IRconPassword _rconPassword;
-    private readonly Action<Action> _nextWorldUpdate;
+    private readonly NetworkCollector _networkCollector = new();
     private bool? _isHibernating;
     // Completed once game globals (map, max players, players, convars) are initialized by the first map load
     private readonly TaskCompletionSource _mapLoaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly ConcurrentDictionary<int, long> _playerConnectTimes = new();
 
-    public StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory)
-        : this(plugin, config, gameDirectory, new TickTimeTracker(), new NetworkCollector(),
-            isMapLoaded: !string.IsNullOrEmpty(GetCurrentMap()))
+    /// <summary>
+    /// Subscribes to the game events the stats are gathered from. Must be called on the main game thread.
+    /// </summary>
+    public StatsCollector(IGameServer game, AgentConfig config, string agentVersion, ILogger logger)
     {
-        _tickTimeTracker.Register(plugin);
-        plugin.RegisterListener<Listeners.OnServerHibernationUpdate>(OnHibernationUpdate);
-        plugin.RegisterListener<Listeners.OnMapStart>(OnMapStart);
-    }
-
-    internal StatsCollector(BasePlugin plugin, AgentConfig config, string gameDirectory,
-        TickTimeTracker tickTimeTracker, NetworkCollector networkCollector, Action<Action>? nextWorldUpdate = null,
-        bool isMapLoaded = true, IRconPassword? rconPassword = null)
-    {
-        if (isMapLoaded)
-        {
-            _mapLoaded.SetResult();
-        }
-
-        _plugin = plugin;
+        _game = game;
         _config = config;
-        _gameDirectory = gameDirectory;
-        _tickTimeTracker = tickTimeTracker;
-        _networkCollector = networkCollector;
-        _rconPassword = rconPassword ?? ConVarRconPassword.Instance;
-        _nextWorldUpdate = nextWorldUpdate ?? Server.NextWorldUpdate;
+        _agentVersion = agentVersion;
+        _logger = logger;
+        _gameDirectory = ResolveGameDirectory();
+        _tickTimeTracker = new TickTimeTracker(game);
+
+        // Called on the game thread by the engine; do not infer hibernation from player count.
+        game.HibernationChanged += (_, e) => _isHibernating = e.IsHibernating;
+        game.MapStarted += (_, _) => _mapLoaded.TrySetResult();
+
+        // On a hot reload the first map has already been loaded
+        if (!string.IsNullOrEmpty(GetCurrentMap()))
+        {
+            _mapLoaded.TrySetResult();
+        }
     }
 
     /// <summary>
@@ -81,30 +73,32 @@ public sealed class StatsCollector
 
     /// <summary>
     /// Returns a complete CONNECT payload. Call from a background thread; waits for the first map load,
-    /// then game-state reads are dispatched to the next world update, including during hibernation.
+    /// then only the game-state reads are dispatched to the next world update, including during hibernation.
     /// </summary>
     public async Task<ConnectPayload> GetConnectPayload(CancellationToken cancellationToken = default)
     {
         await _mapLoaded.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
 
-        ConnectPayload payload = await OnGameThread(() => new ConnectPayload
+        List<Action<ILogger>> failures = [];
+        ConnectPayload payload = await _game.RunOnGameThreadAsync(() => new ConnectPayload
         {
             AuthToken = _config.AuthToken,
-            AgentVersion = _plugin.ModuleVersion,
-            CounterStrikeSharpVersion = GetCounterStrikeSharpVersion(),
-            MetamodVersion = GetMetamodVersion(),
+            AgentVersion = _agentVersion,
+            CounterStrikeSharpVersion = _game.CounterStrikeSharpVersion,
+            MetamodVersion = GetMetamodVersion(failures),
             MaxPlayersLimit = GetMaxPlayers(),
             Map = GetCurrentMap(),
             Hostname = GetHostname(),
             ServerIp = GetServerIp(),
             Port = GetServerPort(),
             RconManagementEnabled = _config.RconServerManagementEnabled,
-            RconPassword = ReadRconPassword(),
-            Round = RoundUtils.GetCurrentRound(),
-            Players = GetPlayersList(),
-            Plugins = GetInstalledPlugins()
+            RconPassword = ReadRconPassword(failures),
+            Round = _game.GetCurrentRound(),
+            Players = GetPlayersList(failures),
+            Plugins = GetInstalledPlugins(failures)
         }, cancellationToken).ConfigureAwait(false);
 
+        LogFailures(failures);
         cancellationToken.ThrowIfCancellationRequested();
         payload.CounterStrikeVersion = GetCounterStrikeVersion();
         payload.CpuUsage = SystemMetrics.GetCpuUsage();
@@ -112,27 +106,15 @@ public sealed class StatsCollector
         return payload;
     }
 
-    private Task<T> OnGameThread<T>(Func<T> collect, CancellationToken cancellationToken)
+    /// <summary>
+    /// Logs the failures recorded while reading the game state, after the reads, so not on the game thread.
+    /// </summary>
+    private void LogFailures(List<Action<ILogger>> failures)
     {
-        TaskCompletionSource<T> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _nextWorldUpdate(() =>
+        foreach (Action<ILogger> log in failures)
         {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                completion.SetCanceled(cancellationToken);
-                return;
-            }
-
-            try
-            {
-                completion.SetResult(collect());
-            }
-            catch (Exception ex)
-            {
-                completion.SetException(ex);
-            }
-        });
-        return completion.Task.WaitAsync(cancellationToken);
+            log(_logger);
+        }
     }
 
     /// <summary>
@@ -158,50 +140,26 @@ public sealed class StatsCollector
     /// </summary>
     public async Task<ReportPayload> GetReportPayload(CancellationToken cancellationToken = default)
     {
-        ReportPayload payload = await OnGameThread(() => new ReportPayload
+        List<Action<ILogger>> failures = [];
+        ReportPayload payload = await _game.RunOnGameThreadAsync(() => new ReportPayload
         {
             MaxPlayersLimit = GetMaxPlayers(),
             Map = GetCurrentMap(),
             TickStats = _tickTimeTracker.GetAndReset(),
-            Round = RoundUtils.GetCurrentRound(),
+            Round = _game.GetCurrentRound(),
             IsHibernating = _isHibernating,
-            RconPassword = ReadRconPassword(),
-            Players = GetPlayersList(),
-            Plugins = GetInstalledPlugins()
+            RconPassword = ReadRconPassword(failures),
+            Players = GetPlayersList(failures),
+            Plugins = GetInstalledPlugins(failures)
         }, cancellationToken).ConfigureAwait(false);
 
+        LogFailures(failures);
         cancellationToken.ThrowIfCancellationRequested();
         payload.CpuUsage = SystemMetrics.GetCpuUsage();
         payload.MemoryInfo = SystemMetrics.GetMemoryInfo();
         payload.Network = _networkCollector.Collect();
         return payload;
     }
-
-    /// <summary>
-    /// Returns rcon_password while the panel manages RCON, otherwise null so that the password is not sent.
-    /// </summary>
-    private string? ReadRconPassword()
-    {
-        if (!_config.RconServerManagementEnabled)
-        {
-            return null;
-        }
-
-        try
-        {
-            return _rconPassword.Read();
-        }
-        catch (Exception ex)
-        {
-            _plugin?.Logger?.LogWarning(ex, "Failed to read rcon_password");
-            return null;
-        }
-    }
-
-    // Called on the game thread by the engine; do not infer hibernation from player count.
-    internal void OnHibernationUpdate(bool isHibernating) => _isHibernating = isHibernating;
-
-    internal void OnMapStart(string mapName) => _mapLoaded.TrySetResult();
 
     /// <summary>
     /// Primes the network baseline on a background worker before the first report.
@@ -213,11 +171,55 @@ public sealed class StatsCollector
         _networkCollector.Collect();
     }
 
-    public static string? GetCurrentMap()
+    /// <summary>
+    /// Returns the game directory, falling back to the application base directory if it cannot be determined.
+    /// </summary>
+    private string ResolveGameDirectory()
     {
         try
         {
-            return Server.MapName;
+            string gameDirectory = _game.GameDirectory;
+            if (!string.IsNullOrWhiteSpace(gameDirectory))
+            {
+                return gameDirectory;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to resolve game directory");
+        }
+
+        string fallbackDirectory = AppDomain.CurrentDomain.BaseDirectory;
+        _logger.LogWarning("Game directory is unavailable, falling back to {Directory}", fallbackDirectory);
+        return fallbackDirectory;
+    }
+
+    /// <summary>
+    /// Returns rcon_password while the panel manages RCON, otherwise null so that the password is not sent.
+    /// </summary>
+    private string? ReadRconPassword(List<Action<ILogger>> failures)
+    {
+        if (!_config.RconServerManagementEnabled)
+        {
+            return null;
+        }
+
+        try
+        {
+            return _game.GetConVar(RconPasswordConVar) ?? string.Empty;
+        }
+        catch (Exception ex)
+        {
+            failures.Add(logger => logger.LogWarning(ex, "Failed to read rcon_password"));
+            return null;
+        }
+    }
+
+    private string? GetCurrentMap()
+    {
+        try
+        {
+            return _game.MapName;
         }
         catch
         {
@@ -225,11 +227,11 @@ public sealed class StatsCollector
         }
     }
 
-    public static int GetMaxPlayers()
+    private int GetMaxPlayers()
     {
         try
         {
-            return Server.MaxPlayers;
+            return _game.MaxPlayers;
         }
         catch
         {
@@ -240,7 +242,7 @@ public sealed class StatsCollector
     /// <summary>
     /// Retrieves the Counter-Strike 2 version from game/csgo/steam.inf.
     /// </summary>
-    public string? GetCounterStrikeVersion()
+    private string? GetCounterStrikeVersion()
     {
         try
         {
@@ -271,20 +273,20 @@ public sealed class StatsCollector
         }
         catch (Exception ex)
         {
-            _plugin?.Logger?.LogWarning(ex, "Failed to read steam.inf");
+            _logger.LogWarning(ex, "Failed to read steam.inf");
         }
 
         return null;
     }
 
     /// <summary>
-    /// Retrieves the Metamod:Source version via convar or by inspecting binary files.
+    /// Retrieves the Metamod:Source version from its convar.
     /// </summary>
-    public string? GetMetamodVersion()
+    private string? GetMetamodVersion(List<Action<ILogger>> failures)
     {
         try
         {
-            string? mmCv = ConVar.Find("metamod_version")?.StringValue;
+            string? mmCv = _game.GetConVar("metamod_version");
             if (!string.IsNullOrWhiteSpace(mmCv))
             {
                 return mmCv.Trim();
@@ -292,22 +294,20 @@ public sealed class StatsCollector
         }
         catch (Exception ex)
         {
-            _plugin?.Logger?.LogWarning(ex, "Failed to read metamod_version convar");
+            failures.Add(logger => logger.LogWarning(ex, "Failed to read metamod_version convar"));
         }
 
         return null;
     }
 
-    public static string GetCounterStrikeSharpVersion() => Api.GetVersionString();
-
     /// <summary>
     /// Retrieves the server name from the hostname convar. Returns null if it cannot be determined.
     /// </summary>
-    public static string? GetHostname()
+    private string? GetHostname()
     {
         try
         {
-            string? hostname = ConVar.Find("hostname")?.StringValue;
+            string? hostname = _game.GetConVar("hostname");
             if (!string.IsNullOrWhiteSpace(hostname))
             {
                 return hostname.Trim();
@@ -324,17 +324,17 @@ public sealed class StatsCollector
     /// <summary>
     /// Resolves the server's IP address from game convars. Returns null if it cannot be determined.
     /// </summary>
-    public static string? GetServerIp()
+    private string? GetServerIp()
     {
         try
         {
-            string? netPublicAdr = ConVar.Find("net_public_adr")?.StringValue;
+            string? netPublicAdr = _game.GetConVar("net_public_adr");
             if (!string.IsNullOrWhiteSpace(netPublicAdr) && !string.Equals(netPublicAdr, "0.0.0.0", StringComparison.Ordinal))
             {
                 return netPublicAdr;
             }
 
-            string? ip = ConVar.Find("ip")?.StringValue;
+            string? ip = _game.GetConVar("ip");
             if (!string.IsNullOrWhiteSpace(ip) && !string.Equals(ip, "0.0.0.0", StringComparison.Ordinal))
             {
                 return ip;
@@ -350,18 +350,14 @@ public sealed class StatsCollector
     /// <summary>
     /// Resolves the server's game port from the hostport convar. Returns null if it cannot be determined.
     /// </summary>
-    public static int? GetServerPort()
+    private int? GetServerPort()
     {
         try
         {
-            ConVar? hostPort = ConVar.Find("hostport");
-            if (hostPort != null)
+            int? port = _game.GetIntConVar("hostport");
+            if (port > 0)
             {
-                int port = hostPort.GetPrimitiveValue<int>();
-                if (port > 0)
-                {
-                    return port;
-                }
+                return port;
             }
         }
         catch
@@ -375,94 +371,50 @@ public sealed class StatsCollector
     /// <summary>
     /// Gets active player list including ping, connection time, nickname, steam ID, kills, assists, deaths, team CT/T.
     /// </summary>
-    public IReadOnlyList<PlayerInfo> GetPlayersList()
+    private List<PlayerInfo> GetPlayersList(List<Action<ILogger>> failures)
     {
-        List<PlayerInfo> players = new List<PlayerInfo>();
-
         try
         {
-            foreach (CCSPlayerController controller in Utilities.GetPlayers())
-            {
-                if (controller == null || !controller.IsValid)
+            return _game.GetPlayers()
+                .Select(player =>
                 {
-                    continue;
-                }
-
-                _playerConnectTimes.TryGetValue(controller.Slot, out long connectedAt);
-
-                int kills = 0;
-                int assists = 0;
-                int deaths = 0;
-                try
-                {
-                    if (controller.ActionTrackingServices != null)
+                    _playerConnectTimes.TryGetValue(player.Slot, out long connectedAt);
+                    return new PlayerInfo
                     {
-                        CSMatchStats_t matchStats = controller.ActionTrackingServices.MatchStats;
-                        kills = matchStats.Kills;
-                        assists = matchStats.Assists;
-                        deaths = matchStats.Deaths;
-                    }
-                }
-                catch
-                {
-                    // ActionTrackingServices may be unavailable in warmup or non-competitive modes
-                }
-
-                players.Add(new PlayerInfo
-                {
-                    Slot = controller.Slot,
-                    Nickname = controller.PlayerName,
-                    SteamId = PlayerUtils.ResolveSteamId(controller),
-                    IsBot = controller.IsBot,
-                    Ping = controller.Ping,
-                    ConnectedAt = connectedAt,
-                    Kills = kills,
-                    Assists = assists,
-                    Deaths = deaths,
-                    Team = PlayerUtils.ResolvePlayerTeam(controller),
-                    IpAddress = controller.IpAddress
-                });
-            }
-        }
-        catch (Exception ex)
-        {
-            _plugin?.Logger?.LogError(ex, "Error while gathering player list");
-        }
-
-        return players;
-    }
-
-    /// <summary>
-    /// Gets loaded CounterStrikeSharp plugins and their versions.
-    /// </summary>
-    public IReadOnlyList<PluginInfo> GetInstalledPlugins()
-    {
-        try
-        {
-            // CounterStrikeSharp doesn't expose its plugin manager publicly, so read it from the Application singleton.
-            // The field is only read, never modified, so bypassing its accessibility is safe.
-#pragma warning disable S3011
-            IPluginManager pluginManager = typeof(Application)
-                .GetField("_pluginManager", BindingFlags.NonPublic | BindingFlags.Instance)?
-                .GetValue(Application.Instance) as IPluginManager
-                ?? throw new InvalidOperationException("Plugin manager not found");
-#pragma warning restore S3011
-
-            return pluginManager.GetLoadedPlugins()
-                .Where(context => context.Plugin != null)
-                .Select(context => new PluginInfo
-                {
-                    Name = context.Plugin.ModuleName,
-                    Version = context.Plugin.ModuleVersion,
-                    Author = context.Plugin.ModuleAuthor,
-                    Description = context.Plugin.ModuleDescription,
-                    Path = context.FilePath
+                        Slot = player.Slot,
+                        Nickname = player.Name,
+                        SteamId = PlayerUtils.ResolveSteamId(player),
+                        IsBot = player.IsBot,
+                        Ping = player.Ping,
+                        ConnectedAt = connectedAt,
+                        Kills = player.Kills,
+                        Assists = player.Assists,
+                        Deaths = player.Deaths,
+                        Team = PlayerUtils.ResolvePlayerTeam(player),
+                        IpAddress = player.IpAddress
+                    };
                 })
                 .ToList();
         }
         catch (Exception ex)
         {
-            _plugin?.Logger?.LogWarning(ex, "Failed to query loaded plugins");
+            failures.Add(logger => logger.LogError(ex, "Error while gathering player list"));
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Gets loaded CounterStrikeSharp plugins and their versions.
+    /// </summary>
+    private IReadOnlyList<PluginInfo> GetInstalledPlugins(List<Action<ILogger>> failures)
+    {
+        try
+        {
+            return _game.GetLoadedPlugins();
+        }
+        catch (Exception ex)
+        {
+            failures.Add(logger => logger.LogWarning(ex, "Failed to query loaded plugins"));
             return [];
         }
     }

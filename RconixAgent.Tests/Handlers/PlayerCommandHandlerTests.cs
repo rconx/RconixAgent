@@ -1,0 +1,211 @@
+using System.Text;
+using CounterStrikeSharp.API.Modules.Admin;
+using CounterStrikeSharp.API.Modules.Entities;
+using CounterStrikeSharp.API.ValveConstants.Protobuf;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
+using NSubstitute;
+using RconixAgent.Config;
+using RconixAgent.Game;
+using RconixAgent.Handlers;
+using RconixAgent.Protocol;
+using RconixAgent.Services;
+using RconixAgent.Tests.Support;
+
+namespace RconixAgent.Tests.Handlers;
+
+/// <summary>
+/// Requests are validated off the game thread; the game thread only runs while a test runs a world update.
+/// </summary>
+[Collection(AdminManagerCollection.Name)]
+public sealed class PlayerCommandHandlerTests : IDisposable
+{
+    private const ulong SteamId = 76561198000002001;
+    private static readonly SteamID Player = new(SteamId);
+
+    private readonly GameThread _gameThread = new();
+    private readonly IGameServer _game;
+    private readonly FakeLogger _logger = new();
+    private readonly PlayerRoleManager _roleManager = new(new AgentConfig());
+    private readonly PlayerCommandHandler _handler;
+    private readonly List<string> _gameCallsOffTheGameThread = [];
+
+    public PlayerCommandHandlerTests()
+    {
+        _game = TestGameServer.Create(_gameThread);
+        _game.When(game => game.FindPlayer(Arg.Any<ulong>())).Do(_ => RecordGameCall(nameof(IGameServer.FindPlayer)));
+        _game.When(game => game.KickPlayer(Arg.Any<int>(), Arg.Any<NetworkDisconnectionReason>()))
+            .Do(_ => RecordGameCall(nameof(IGameServer.KickPlayer)));
+        _handler = new PlayerCommandHandler(_game, _roleManager, _logger);
+    }
+
+    [Theory]
+    [InlineData("KICKED", NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED)]
+    [InlineData("BANNED", NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKBANADDED)]
+    public void PlayerIsKickedOnTheGameThreadWithTheRequestedReason(string reason, NetworkDisconnectionReason disconnectionReason)
+    {
+        PlayerIsOnTheServer(slot: 7);
+
+        _handler.HandleKickPlayer(Message(MessageType.KickPlayer, $$"""{"steam_id":{{SteamId}},"reason":"{{reason}}"}"""));
+        _game.DidNotReceiveWithAnyArgs().KickPlayer(default, default);
+        RunWorldUpdate();
+
+        _game.Received(1).KickPlayer(7, disconnectionReason);
+        Assert.Empty(_gameCallsOffTheGameThread);
+        _logger.AssertLogged(LogLevel.Information, $"Kicked player {SteamId}. Reason: {reason}");
+    }
+
+    [Theory]
+    [InlineData("""{"steam_id":76561198000002001,"reason":"TEMP_BAN"}""", "TEMP_BAN")]
+    [InlineData("""{"steam_id":76561198000002001}""", "(null)")]
+    public void PlayerIsStillKickedForAnUnknownReason(string payload, string reason)
+    {
+        PlayerIsOnTheServer(slot: 7);
+
+        _handler.HandleKickPlayer(Message(MessageType.KickPlayer, payload));
+        RunWorldUpdate();
+
+        _game.Received(1).KickPlayer(7, NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED);
+        _logger.AssertLogged(LogLevel.Warning, $"Kicked player {SteamId} due to reason: {reason} (the reason is unknown");
+    }
+
+    [Fact]
+    public void PlayerWhoIsNotOnTheServerIsNotKicked()
+    {
+        _handler.HandleKickPlayer(Message(MessageType.KickPlayer, $$"""{"steam_id":{{SteamId}},"reason":"KICKED"}"""));
+        RunWorldUpdate();
+
+        _game.DidNotReceiveWithAnyArgs().KickPlayer(default, default);
+        Assert.Empty(_gameCallsOffTheGameThread);
+        _logger.AssertLogged(LogLevel.Warning, $"Cannot kick player {SteamId}: player is not on the server");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not json")]
+    [InlineData("{}")]
+    [InlineData("""{"steam_id":0,"reason":"KICKED"}""")]
+    [InlineData("""{"steam_id":"76561198000002001"}""")]
+    public void KickRequestWithoutAPlayerIsRefusedWithoutTheGameThread(string payload)
+    {
+        _handler.HandleKickPlayer(Message(MessageType.KickPlayer, payload));
+
+        Assert.Equal(0, _gameThread.PendingCount);
+        Assert.Empty(_game.ReceivedCalls());
+        _logger.AssertLogged(LogLevel.Warning, $"Failed to parse KICK_PLAYER request: {payload}");
+    }
+
+    [Fact]
+    public void RoleIsGrantedOnTheGameThreadToAPlayerOnTheServer()
+    {
+        PlayerIsOnTheServer(slot: 3);
+
+        _handler.HandleGrantRole(Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":"MODERATOR"}"""));
+        Assert.Null(AdminManager.GetPlayerAdminData(Player));
+        RunWorldUpdate();
+        Assert.Equal(50U, AdminManager.GetPlayerImmunity(Player));
+
+        Assert.Empty(_gameCallsOffTheGameThread);
+        _logger.AssertLogged(LogLevel.Information, $"Granted role MODERATOR to player {SteamId}");
+    }
+
+    [Fact]
+    public void RoleIsNotGrantedToAPlayerWhoIsNotOnTheServer()
+    {
+        _handler.HandleGrantRole(Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":"MODERATOR"}"""));
+        RunWorldUpdate();
+
+        Assert.Null(AdminManager.GetPlayerAdminData(Player));
+        Assert.Empty(_gameCallsOffTheGameThread);
+        _logger.AssertLogged(LogLevel.Warning, $"Cannot grant role MODERATOR to player {SteamId}: player is not on the server");
+    }
+
+    [Theory]
+    [InlineData("""{"steam_id":76561198000002001,"role":null}""")]
+    [InlineData("""{"steam_id":76561198000002001}""")]
+    public void GrantRoleRequestWithoutARoleRevokesTheRoleOnTheGameThreadEvenIfThePlayerHasLeft(string payload)
+    {
+        _roleManager.Grant(SteamId, "MODERATOR");
+
+        _handler.HandleGrantRole(Message(MessageType.GrantRole, payload));
+        Assert.NotNull(AdminManager.GetPlayerAdminData(Player));
+        RunWorldUpdate();
+        Assert.Null(AdminManager.GetPlayerAdminData(Player));
+
+        _game.DidNotReceiveWithAnyArgs().FindPlayer(default);
+        _logger.AssertLogged(LogLevel.Information, $"Revoked the role of player {SteamId}");
+    }
+
+    [Fact]
+    public void UnknownRoleIsRefusedBeforeTheGameThreadAndRevokesThePreviousRole()
+    {
+        _roleManager.Grant(SteamId, "MODERATOR");
+
+        _handler.HandleGrantRole(Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":"STRANGER"}"""));
+        _logger.AssertLogged(LogLevel.Warning, $"Cannot grant unknown role STRANGER to player {SteamId}");
+        RunWorldUpdate();
+
+        Assert.Null(AdminManager.GetPlayerAdminData(Player));
+        _game.DidNotReceiveWithAnyArgs().FindPlayer(default);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not json")]
+    [InlineData("""{"role":null}""")]
+    [InlineData("""{"steam_id":0,"role":"MODERATOR"}""")]
+    public void GrantRoleRequestWithoutAPlayerIsRefusedWithoutTheGameThread(string payload)
+    {
+        _roleManager.Grant(SteamId, "MODERATOR");
+
+        _handler.HandleGrantRole(Message(MessageType.GrantRole, payload));
+
+        Assert.Equal(0, _gameThread.PendingCount);
+        Assert.Equal(50U, AdminManager.GetPlayerImmunity(Player));
+        _logger.AssertLogged(LogLevel.Warning, $"Failed to parse GRANT_ROLE request: {payload}");
+    }
+
+    [Fact]
+    public void FailedGameActionIsLogged()
+    {
+        _game.FindPlayer(SteamId).Returns(_ => throw new InvalidOperationException("Entity system unavailable"));
+
+        _handler.HandleKickPlayer(Message(MessageType.KickPlayer, $$"""{"steam_id":{{SteamId}},"reason":"KICKED"}"""));
+        RunWorldUpdate();
+
+        _logger.AssertLogged(LogLevel.Error, $"Failed to kick player {SteamId}");
+    }
+
+    private void PlayerIsOnTheServer(int slot)
+    {
+        _game.FindPlayer(SteamId).Returns(TestGameServer.Player(slot, SteamId));
+        // Configuring the mock calls FindPlayer itself, off the game thread
+        _gameCallsOffTheGameThread.Clear();
+    }
+
+    private void RecordGameCall(string call)
+    {
+        if (!_gameThread.IsCurrent)
+        {
+            _gameCallsOffTheGameThread.Add(call);
+        }
+    }
+
+    /// <summary>
+    /// Runs the one game action the request posted to the game thread.
+    /// </summary>
+    private void RunWorldUpdate()
+    {
+        Assert.Equal(1, _gameThread.PendingCount);
+        _gameThread.RunWorldUpdate();
+        Assert.Equal(0, _gameThread.PendingCount);
+    }
+
+    private static AgentMessage Message(MessageType type, string payload) => new(-1, type, Encoding.UTF8.GetBytes(payload));
+
+    public void Dispose()
+    {
+        _gameThread.Dispose();
+        AdminManager.RemovePlayerAdminData(Player);
+    }
+}
