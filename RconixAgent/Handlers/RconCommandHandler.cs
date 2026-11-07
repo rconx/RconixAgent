@@ -3,13 +3,15 @@ using RconixAgent.Config;
 using RconixAgent.Game;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
+using RconixAgent.Services;
 
 namespace RconixAgent.Handlers;
 
 /// <summary>
 /// Handles SET_RCON_PASSWORD, which the panel sends to change rcon_password, and answers it with the same message ID.
 /// Called on the WebSocket receiving thread, where requests are validated and refused; the convar write is posted to
-/// the main game thread, which also logs it and queues the response, serialized in advance.
+/// the main game thread, which also logs it and queues the response, serialized in advance. The response goes to the
+/// connection the request was received on; a write still queued once that connection is lost is dropped unanswered.
 /// </summary>
 public sealed class RconCommandHandler
 {
@@ -24,23 +26,21 @@ public sealed class RconCommandHandler
 
     private readonly AgentConfig _config;
     private readonly IGameServer _game;
-    private readonly Action<AgentMessage> _send;
     private readonly ILogger _logger;
 
-    public RconCommandHandler(AgentConfig config, IGameServer game, Action<AgentMessage> send, ILogger logger)
+    public RconCommandHandler(AgentConfig config, IGameServer game, ILogger logger)
     {
         _config = config;
         _game = game;
-        _send = send;
         _logger = logger;
     }
 
-    public void HandleSetRconPassword(AgentMessage message)
+    public void HandleSetRconPassword(IAgentConnection connection, AgentMessage message)
     {
         if (!_config.RconServerManagementEnabled)
         {
             _logger.LogWarning("Refused to change rcon_password: RconServerManagementEnabled is off");
-            Respond(message, ManagementDisabledResponse);
+            Respond(connection, message, ManagementDisabledResponse);
             return;
         }
 
@@ -48,11 +48,11 @@ public sealed class RconCommandHandler
         if (password == null || !IsValidPassword(password))
         {
             _logger.LogWarning("Refused to change rcon_password: the requested password is invalid");
-            Respond(message, InvalidPasswordResponse);
+            Respond(connection, message, InvalidPasswordResponse);
             return;
         }
 
-        _game.RunOnGameThread(() => WritePassword(message, password));
+        _game.RunOnGameThread(() => WritePassword(connection, message, password));
     }
 
     private static bool IsValidPassword(string password) =>
@@ -61,8 +61,14 @@ public sealed class RconCommandHandler
     private static bool IsAllowedCharacter(char character) =>
         character >= '!' && character <= '~' && character is not ('"' or '\'' or ';');
 
-    private void WritePassword(AgentMessage message, string password)
+    private void WritePassword(IAgentConnection connection, AgentMessage message, string password)
     {
+        if (!connection.IsActive)
+        {
+            _logger.LogWarning("Did not change rcon_password: the connection that requested it was lost");
+            return;
+        }
+
         try
         {
             _game.SetConVar(RconPasswordConVar, password);
@@ -70,7 +76,7 @@ public sealed class RconCommandHandler
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to change rcon_password");
-            Respond(message, WriteFailedResponse);
+            Respond(connection, message, WriteFailedResponse);
             return;
         }
 
@@ -82,11 +88,11 @@ public sealed class RconCommandHandler
         {
             _logger.LogInformation("rcon_password was changed by the panel");
         }
-        Respond(message, SuccessResponse);
+        Respond(connection, message, SuccessResponse);
     }
 
-    private void Respond(AgentMessage request, byte[] response) =>
-        _send(new AgentMessage(request.MessageId, MessageType.SetRconPassword, response));
+    private static void Respond(IAgentConnection connection, AgentMessage request, byte[] response) =>
+        connection.Send(new AgentMessage(request.MessageId, MessageType.SetRconPassword, response));
 
     private static byte[] Response(string? error) => AgentMessage
         .CreateJson(0, MessageType.SetRconPassword, new SetRconPasswordResponse { Success = error == null, Error = error })

@@ -31,14 +31,6 @@ public class AgentConfig : BasePluginConfig
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? ReportIntervalSecondsOverride { get; set; }
 
-    [JsonPropertyName("ReconnectDelaySeconds")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public int? ReconnectDelaySecondsOverride { get; set; }
-
-    [JsonPropertyName("ConnectResponseTimeoutSeconds")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public int? ConnectResponseTimeoutSecondsOverride { get; set; }
-
     /// <summary>
     /// Lets the panel read and change rcon_password; the agent then reports it and accepts SET_RCON_PASSWORD.
     /// </summary>
@@ -65,20 +57,6 @@ public class AgentConfig : BasePluginConfig
     {
         get => ReportIntervalSecondsOverride ?? 60;
         set => ReportIntervalSecondsOverride = value;
-    }
-
-    [JsonIgnore]
-    public int ReconnectDelaySeconds
-    {
-        get => ReconnectDelaySecondsOverride ?? 5;
-        set => ReconnectDelaySecondsOverride = value;
-    }
-
-    [JsonIgnore]
-    public int ConnectResponseTimeoutSeconds
-    {
-        get => ConnectResponseTimeoutSecondsOverride ?? 10;
-        set => ConnectResponseTimeoutSecondsOverride = value;
     }
 
     [JsonIgnore]

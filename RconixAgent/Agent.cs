@@ -53,7 +53,7 @@ public sealed class Agent : IDisposable
         _wsClient = new AgentWebSocketClient(_config, statsCollector.GetConnectPayload, _logger);
         _roleManager = new PlayerRoleManager(_config);
         PlayerCommandHandler playerCommandHandler = new PlayerCommandHandler(_game, _roleManager, _logger);
-        RconCommandHandler rconCommandHandler = new RconCommandHandler(_config, _game, _wsClient.Send, _logger);
+        RconCommandHandler rconCommandHandler = new RconCommandHandler(_config, _game, _logger);
         MessageDispatcher messageDispatcher = new MessageDispatcher(playerCommandHandler, rconCommandHandler, _logger);
 
         // Roles are only trusted while connected: they are revoked when the connection is lost and sent again on reconnect
@@ -70,7 +70,8 @@ public sealed class Agent : IDisposable
         _periodicReportService.Start();
 
         // Start WebSocket Client Connection; the CONNECT message is held until the first map loads.
-        // Server messages are dispatched on the receiving thread; the handlers post only their game actions to the game thread.
+        // Server messages are dispatched on the receiving thread, once registered; the handlers post only their game
+        // actions to the game thread, bound to the connection that requested them.
         _wsClient.Start(messageDispatcher.Dispatch);
 
         _logger.LogInformation("RconixAgent successfully loaded. Target Server URL: {Url}", _config.ServerUrl);

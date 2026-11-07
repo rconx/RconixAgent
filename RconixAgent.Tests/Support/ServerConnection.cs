@@ -26,6 +26,11 @@ internal sealed class ServerConnection : IDisposable
     public WebSocketState State => _socket.State;
 
     /// <summary>
+    /// The status the agent closed the connection with, once it has.
+    /// </summary>
+    public WebSocketCloseStatus? CloseStatus => _socket.CloseStatus;
+
+    /// <summary>
     /// Completes once the agent has closed or dropped the connection.
     /// </summary>
     public Task Closed => _receiving.WaitAsync(AgentServer.Timeout);
@@ -57,10 +62,11 @@ internal sealed class ServerConnection : IDisposable
     public Task RespondAsync<T>(AgentMessage request, T payload) =>
         SendAsync(AgentMessage.CreateJson(request.MessageId, request.Type, payload));
 
-    public async Task SendRawAsync(byte[] bytes, bool endOfMessage = true)
+    public async Task SendRawAsync(byte[] bytes, bool endOfMessage = true,
+        WebSocketMessageType messageType = WebSocketMessageType.Binary)
     {
         using CancellationTokenSource timeout = new(AgentServer.Timeout);
-        await _socket.SendAsync(bytes, WebSocketMessageType.Binary, endOfMessage, timeout.Token);
+        await _socket.SendAsync(bytes, messageType, endOfMessage, timeout.Token);
     }
 
     /// <summary>

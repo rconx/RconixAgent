@@ -24,8 +24,6 @@ public sealed class AgentConfigTests
 
         Assert.Equal("ws://localhost:8080/cs2/cssharp", config.ServerUrl);
         Assert.Equal(60, config.ReportIntervalSeconds);
-        Assert.Equal(5, config.ReconnectDelaySeconds);
-        Assert.Equal(10, config.ConnectResponseTimeoutSeconds);
         Assert.True(config.RconServerManagementEnabled);
     }
 
@@ -33,13 +31,11 @@ public sealed class AgentConfigTests
     public void SettingsAreReadFromTheConfigFile()
     {
         AgentConfig config = Parse(
-            """{"AuthToken":"token","ServerUrl":"wss://agent.rconix.gg/cs2/cssharp","ReportIntervalSeconds":30,"ReconnectDelaySeconds":2,"ConnectResponseTimeoutSeconds":3,"RconServerManagementEnabled":false}""");
+            """{"AuthToken":"token","ServerUrl":"wss://agent.rconix.gg/cs2/cssharp","ReportIntervalSeconds":30,"RconServerManagementEnabled":false}""");
 
         Assert.Equal("token", config.AuthToken);
         Assert.Equal("wss://agent.rconix.gg/cs2/cssharp", config.ServerUrl);
         Assert.Equal(30, config.ReportIntervalSeconds);
-        Assert.Equal(2, config.ReconnectDelaySeconds);
-        Assert.Equal(3, config.ConnectResponseTimeoutSeconds);
         Assert.False(config.RconServerManagementEnabled);
     }
 

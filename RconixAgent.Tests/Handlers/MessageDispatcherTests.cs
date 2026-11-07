@@ -22,7 +22,7 @@ public sealed class MessageDispatcherTests : IDisposable
 
     private readonly FakeLogger _logger = new();
     private readonly IGameServer _game;
-    private readonly List<AgentMessage> _sent = [];
+    private readonly TestConnection _connection = new();
     private readonly PlayerRoleManager _roleManager;
     private readonly MessageDispatcher _dispatcher;
 
@@ -32,17 +32,17 @@ public sealed class MessageDispatcherTests : IDisposable
         _game = TestGameServer.Create(_gameThread);
         _roleManager = new PlayerRoleManager(config);
         _dispatcher = new MessageDispatcher(new PlayerCommandHandler(_game, _roleManager, _logger),
-            new RconCommandHandler(config, _game, _sent.Add, _logger), _logger);
+            new RconCommandHandler(config, _game, _logger), _logger);
     }
 
     [Fact]
     public void SetRconPasswordIsHandledByTheRconHandler()
     {
-        _dispatcher.Dispatch(Message(MessageType.SetRconPassword, """{"password":"Xv8q-2LmT"}"""));
+        _dispatcher.Dispatch(_connection, Message(MessageType.SetRconPassword, """{"password":"Xv8q-2LmT"}"""));
         _gameThread.RunWorldUpdate();
 
         _game.Received(1).SetConVar("rcon_password", "Xv8q-2LmT");
-        Assert.Equal(MessageType.SetRconPassword, Assert.Single(_sent).Type);
+        Assert.Equal(MessageType.SetRconPassword, Assert.Single(_connection.Sent).Type);
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public sealed class MessageDispatcherTests : IDisposable
     {
         _roleManager.Grant(SteamId, "MODERATOR");
 
-        _dispatcher.Dispatch(Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":null}"""));
+        _dispatcher.Dispatch(_connection, Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":null}"""));
         _gameThread.RunWorldUpdate();
 
         Assert.Null(AdminManager.GetPlayerAdminData(Player));
@@ -59,7 +59,7 @@ public sealed class MessageDispatcherTests : IDisposable
     [Fact]
     public void KickPlayerIsHandledByThePlayerHandler()
     {
-        _dispatcher.Dispatch(Message(MessageType.KickPlayer, "{}"));
+        _dispatcher.Dispatch(_connection, Message(MessageType.KickPlayer, "{}"));
 
         _logger.AssertLogged(LogLevel.Warning, "Failed to parse KICK_PLAYER request");
     }
@@ -80,11 +80,11 @@ public sealed class MessageDispatcherTests : IDisposable
     [InlineData((MessageType)200)]
     public void MessagesWithoutAHandlerAreIgnored(MessageType type)
     {
-        _dispatcher.Dispatch(new AgentMessage(-1, type, [0xFF]));
+        _dispatcher.Dispatch(_connection, new AgentMessage(-1, type, [0xFF]));
 
         Assert.Equal(0, _gameThread.PendingCount);
         _logger.AssertLogged(LogLevel.Warning, $"No handler registered for message type {type} ({(byte)type})");
-        Assert.Empty(_sent);
+        Assert.Empty(_connection.Sent);
         Assert.Empty(_game.ReceivedCalls());
     }
 

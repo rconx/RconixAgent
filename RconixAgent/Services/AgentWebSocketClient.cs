@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Net.WebSockets;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
@@ -17,10 +16,21 @@ namespace RconixAgent.Services;
 /// sending/receiving binary protocol messages, and automatic reconnection. All socket work runs on background
 /// threads: received messages are handled on the receiving thread, and sends only queue the message for a single
 /// sending task, so they never block the caller, such as the main game thread.
+/// Each connection is an <see cref="AgentConnection"/>; the work started for it ends with it, so that nothing it
+/// queued or requested is sent on a later connection.
 /// </summary>
 public sealed class AgentWebSocketClient : IDisposable
 {
-    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
+    /// <summary>
+    /// The largest server message accepted; a larger one closes the connection.
+    /// </summary>
+    internal const int MaxIncomingMessageSize = 256 * 1024;
+
+    private static readonly TimeSpan DefaultReconnectDelay = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan DefaultConnectResponseTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(5);
 
     private readonly AgentConfig _config;
     private readonly Func<CancellationToken, Task<ConnectPayload>> _connectPayloadProvider;
@@ -33,23 +43,37 @@ public sealed class AgentWebSocketClient : IDisposable
     private readonly Channel<OutgoingMessage> _outgoing =
         Channel.CreateUnbounded<OutgoingMessage>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Timer _connectTimer;
-    private readonly Timer _connectRetryTimer;
 
-    private ClientWebSocket? _webSocket;
+    private volatile AgentConnection? _connection;
     // Runtime endpoint only; keep the user's configured bootstrap URL unchanged.
     private Uri? _redirectUri;
     // Set when the server redirects this connection, so the next connection skips the reconnect delay.
     private bool _reconnectImmediately;
-    private Action<AgentMessage>? _messageHandler;
+    private Action<IAgentConnection, AgentMessage>? _messageHandler;
     private int _messageIdCounter;
     private int _isStarted;
     private int _isDisposed;
-    private volatile bool _isRegistered;
+
+    /// <summary>
+    /// The delay before reconnecting once a connection has ended. Only tests change it.
+    /// </summary>
+    internal TimeSpan ReconnectDelay { get; set; } = DefaultReconnectDelay;
+
+    /// <summary>
+    /// How long the server has to answer CONNECT before the connection is closed and reopened. Only tests change it.
+    /// </summary>
+    internal TimeSpan ConnectResponseTimeout { get; set; } = DefaultConnectResponseTimeout;
 
     /// <summary>
     /// True once the server has accepted the CONNECT message on the current connection.
     /// </summary>
-    public bool IsRegistered => _isRegistered;
+    public bool IsRegistered => RegisteredConnection != null;
+
+    /// <summary>
+    /// The current connection once it is registered, otherwise null.
+    /// </summary>
+    internal AgentConnection? RegisteredConnection =>
+        _connection is { IsRegistered: true, IsActive: true } connection ? connection : null;
 
     /// <summary>
     /// Raised on a background thread once the server has accepted the CONNECT message.
@@ -72,16 +96,16 @@ public sealed class AgentWebSocketClient : IDisposable
         _lifetimeToken = _lifetimeCts.Token;
 
         _connectTimer = new Timer(state => _ = ConnectAsync(), null, Timeout.Infinite, Timeout.Infinite);
-        _connectRetryTimer = new Timer(state => _ = SendConnectMessageAsync(), null, Timeout.Infinite, Timeout.Infinite);
         // Not tied to the lifetime token: the loop ends once Dispose completes the queue
         _ = Task.Run(SendLoopAsync, CancellationToken.None);
     }
 
     /// <summary>
-    /// Starts connecting to the agent server in the background; server messages other than CONNECT responses
-    /// are passed to the given handler on the receiving thread.
+    /// Starts connecting to the agent server in the background. Server messages other than CONNECT responses are
+    /// passed to the given handler on the receiving thread, together with the connection they were received on, and
+    /// only once that connection is registered.
     /// </summary>
-    public void Start(Action<AgentMessage> messageHandler)
+    public void Start(Action<IAgentConnection, AgentMessage> messageHandler)
     {
         _messageHandler = messageHandler;
         if (Interlocked.Exchange(ref _isStarted, 1) == 1)
@@ -95,7 +119,7 @@ public sealed class AgentWebSocketClient : IDisposable
     /// <summary>
     /// Generates next unique positive message ID for client-initiated messages.
     /// </summary>
-    private short NextMessageId()
+    internal short NextMessageId()
     {
         int current, next;
         do
@@ -109,7 +133,7 @@ public sealed class AgentWebSocketClient : IDisposable
     }
 
     /// <summary>
-    /// Opens a new WebSocket connection, sends CONNECT and processes incoming messages until disconnected,
+    /// Opens a new WebSocket connection, registers it and processes incoming messages until disconnected,
     /// then schedules a reconnect.
     /// </summary>
     private async Task ConnectAsync()
@@ -122,24 +146,29 @@ public sealed class AgentWebSocketClient : IDisposable
 
         Uri uri = _redirectUri ?? new Uri(_config.ServerUrl);
         ClientWebSocket ws = new ClientWebSocket();
+        AgentConnection? connection = null;
+        Task registration = Task.CompletedTask;
 
         try
         {
             _logger.LogInformation("Connecting to agent server: {Uri}", uri);
 
-            using CancellationTokenSource connectCts = CancellationTokenSource.CreateLinkedTokenSource(token);
-            connectCts.CancelAfter(ConnectTimeout);
-            await ws.ConnectAsync(uri, connectCts.Token).ConfigureAwait(false);
+            using (CancellationTokenSource handshakeCts = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                handshakeCts.CancelAfter(HandshakeTimeout);
+                await ws.ConnectAsync(uri, handshakeCts.Token).ConfigureAwait(false);
+            }
 
             _logger.LogInformation("WebSocket connected successfully to {Uri}", uri);
-            _webSocket = ws;
+            connection = new AgentConnection(this, ws, token);
+            _connection = connection;
 
-            await SendConnectMessageAsync().ConfigureAwait(false);
-            await ReceiveLoopAsync(ws, token).ConfigureAwait(false);
+            registration = RegisterAsync(connection);
+            await ReceiveLoopAsync(connection).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        catch (OperationCanceledException) when (token.IsCancellationRequested || connection?.IsActive == false)
         {
-            // Client is stopping
+            // Client is stopping, or the connection was terminated, which has been logged
         }
         catch (Exception ex)
         {
@@ -147,73 +176,118 @@ public sealed class AgentWebSocketClient : IDisposable
         }
         finally
         {
-            bool wasRegistered = _isRegistered;
-            _isRegistered = false;
-            _webSocket = null;
-            ScheduleTimer(_connectRetryTimer, Timeout.InfiniteTimeSpan);
-            ws.Abort();
-            ws.Dispose();
-
-            if (wasRegistered)
+            if (connection == null)
             {
-                RaiseEvent(Disconnected, nameof(Disconnected));
+                ws.Abort();
+                ws.Dispose();
+            }
+            else
+            {
+                await EndConnectionAsync(connection, registration).ConfigureAwait(false);
             }
         }
 
         if (!token.IsCancellationRequested)
         {
-            int reconnectDelaySec = _reconnectImmediately ? 0 : Math.Max(1, _config.ReconnectDelaySeconds);
+            TimeSpan reconnectDelay = _reconnectImmediately ? TimeSpan.Zero : ReconnectDelay;
             _reconnectImmediately = false;
-            _logger.LogInformation("Reconnecting in {Seconds}s...", reconnectDelaySec);
-            ScheduleTimer(_connectTimer, TimeSpan.FromSeconds(reconnectDelaySec));
+            _logger.LogInformation("Reconnecting in {Seconds}s...", reconnectDelay.TotalSeconds);
+            ScheduleTimer(_connectTimer, reconnectDelay);
         }
     }
 
     /// <summary>
-    /// Sends the CONNECT message and schedules a resend in case the server does not respond in time.
+    /// Ends the work of a lost connection (payload collection, the response timeout and queued messages), and reports the loss
+    /// of a registered connection.
     /// </summary>
-    private async Task SendConnectMessageAsync()
+    private async Task EndConnectionAsync(AgentConnection connection, Task registration)
     {
-        CancellationToken token = _lifetimeToken;
-        if (_isRegistered || _webSocket == null || token.IsCancellationRequested)
+        bool wasRegistered = connection.IsRegistered;
+        connection.Terminate();
+        Interlocked.CompareExchange(ref _connection, null, connection);
+        // Never fails; awaited so that it has stopped using the connection before it is disposed
+        await registration.ConfigureAwait(false);
+        connection.Dispose();
+
+        if (wasRegistered)
         {
-            return;
+            RaiseEvent(Disconnected, nameof(Disconnected));
         }
+    }
+
+    /// <summary>
+    /// Sends CONNECT once. A connection whose CONNECT cannot be sent, or is not answered in time, is terminated, so
+    /// that it is reopened after the reconnect delay with a freshly gathered payload.
+    /// </summary>
+    /// <returns>A task that completes once the connection is registered or has ended; it never fails.</returns>
+    private async Task RegisterAsync(AgentConnection connection)
+    {
+        CancellationToken token = connection.Token;
+        TimeSpan responseTimeout = ConnectResponseTimeout;
 
         try
         {
-            // Gathered on every send so that reconnects and retries report the current server state
-            ConnectPayload payload = await _connectPayloadProvider(token).ConfigureAwait(false);
-
-            _logger.LogInformation("Sending CONNECTION message to server...");
-            await SendAsync(MessageType.Connect, payload, token).ConfigureAwait(false);
+            await SendConnectMessageAsync(connection, token).ConfigureAwait(false);
+            // Counted from the moment CONNECT was written, so the wait for the first map to load is not included
+            await connection.Registered.WaitAsync(responseTimeout, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            return;
+            // The connection has ended
+        }
+        catch (TimeoutException ex)
+        {
+            if (connection.TryExpireRegistration())
+            {
+                _logger.LogWarning(ex, "The server did not respond to CONNECT within {Seconds}s, reconnecting",
+                    responseTimeout.TotalSeconds);
+                connection.Terminate();
+            }
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to send CONNECTION message");
+            _logger.LogError(ex, "Failed to send CONNECTION message, reconnecting");
+            connection.Terminate();
         }
+    }
 
-        if (!_isRegistered)
+    /// <summary>
+    /// Gathers the CONNECT payload and sends the CONNECT message on the connection; the payload is gathered for
+    /// every connection so that reconnects report the current server state.
+    /// </summary>
+    /// <returns>A task that completes once the message has been written, or dropped as the connection has ended.</returns>
+    private async Task SendConnectMessageAsync(AgentConnection connection, CancellationToken token)
+    {
+        ConnectPayload payload = await _connectPayloadProvider(token).WaitAsync(token).ConfigureAwait(false);
+
+        _logger.LogInformation("Sending CONNECTION message to server...");
+        await Enqueue(connection, MessageType.Connect, () =>
         {
-            int timeoutSec = Math.Max(1, _config.ConnectResponseTimeoutSeconds);
-            ScheduleTimer(_connectRetryTimer, TimeSpan.FromSeconds(timeoutSec));
-        }
+            AgentMessage message = AgentMessage.CreateJson(NextMessageId(), MessageType.Connect, payload);
+            // Recorded before the message is written, so its response cannot arrive first
+            connection.SetConnectMessageId(message.MessageId);
+            return message;
+        }, token).WaitAsync(token).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Prints the server message, registers on success, and reconnects only when the server asks for it:
-    /// immediately to a valid redirect URL, otherwise after the reconnect delay.
+    /// immediately to a valid redirect URL, otherwise after the reconnect delay. Only a response to the CONNECT
+    /// message sent on this connection is accepted.
     /// </summary>
     /// <returns>True when the current connection should be closed.</returns>
-    private bool HandleConnectResponse(AgentMessage message)
+    private bool HandleConnectResponse(AgentConnection connection, AgentMessage message)
     {
-        if (_isRegistered)
+        if (connection.IsRegistered)
         {
             _logger.LogDebug("Ignoring duplicate CONNECT response (ID: {Id})", message.MessageId);
+            return false;
+        }
+
+        if (!connection.IsConnectResponse(message))
+        {
+            _logger.LogWarning("Ignoring CONNECT response with ID {Id}, which does not answer the CONNECT message sent on this connection",
+                message.MessageId);
             return false;
         }
 
@@ -227,15 +301,17 @@ public sealed class AgentWebSocketClient : IDisposable
         if (response.Success)
         {
             _logger.LogInformation("Server: {Message}", response.Message);
-            _isRegistered = true;
-            ScheduleTimer(_connectRetryTimer, Timeout.InfiniteTimeSpan);
+            if (!connection.TryAcceptRegistration())
+            {
+                // The response timeout has just terminated the connection
+                return true;
+            }
             _logger.LogInformation("Agent registered with server");
             RaiseEvent(Registered, nameof(Registered));
             return false;
         }
 
         _logger.LogWarning("Server: {Message}", response.Message);
-        ScheduleTimer(_connectRetryTimer, Timeout.InfiniteTimeSpan);
         _reconnectImmediately = ApplyRedirect(response.RedirectUrl) && response.ShouldReconnect;
 
         if (!response.ShouldReconnect)
@@ -279,20 +355,21 @@ public sealed class AgentWebSocketClient : IDisposable
     }
 
     /// <summary>
-    /// Queues an agent-initiated message with a JSON payload; it is numbered and serialized when it is sent.
-    /// The message is dropped if the agent is not registered with the server yet.
+    /// Queues an agent-initiated message with a JSON payload on the current connection; it is numbered and
+    /// serialized when it is sent. The message is dropped if the agent is not registered with the server yet.
     /// </summary>
     /// <returns>A task that completes once the message has been sent or dropped; it never fails.</returns>
     public Task SendAsync<T>(MessageType type, T payload, CancellationToken cancellationToken = default) =>
-        Enqueue(type, () => AgentMessage.CreateJson(NextMessageId(), type, payload), cancellationToken);
+        _connection?.SendAsync(type, payload, cancellationToken) ?? Task.CompletedTask;
 
     /// <summary>
-    /// Queues a message, such as a response that keeps the message ID of its request.
-    /// The message is dropped if the agent is not registered with the server yet, unless it is a CONNECT message.
+    /// Queues a message on the current connection. The message is dropped if the agent is not registered with the
+    /// server yet. A response to a server request is sent with <see cref="IAgentConnection.Send"/> instead, so that it
+    /// is never sent on a later connection than the request was received on.
     /// </summary>
     /// <returns>A task that completes once the message has been sent or dropped; it never fails.</returns>
     public Task SendAsync(AgentMessage message, CancellationToken cancellationToken = default) =>
-        Enqueue(message.Type, () => message, cancellationToken);
+        _connection?.SendAsync(message, cancellationToken) ?? Task.CompletedTask;
 
     /// <summary>
     /// Fire-and-forget variant of <see cref="SendAsync{T}(MessageType, T, CancellationToken)"/>.
@@ -313,18 +390,19 @@ public sealed class AgentWebSocketClient : IDisposable
     }
 
     /// <summary>
-    /// Queues a message for the sending task, so that callers, including the main game thread, never serialize
-    /// messages or write to the socket themselves.
+    /// Queues a message on the given connection for the sending task, so that callers, including the main game
+    /// thread, never serialize messages or write to the socket themselves. Only CONNECT messages are sent before the
+    /// connection is registered.
     /// </summary>
-    private Task Enqueue(MessageType type, Func<AgentMessage> build, CancellationToken cancellationToken)
+    internal Task Enqueue(AgentConnection connection, MessageType type, Func<AgentMessage> build,
+        CancellationToken cancellationToken)
     {
-        ClientWebSocket? ws = _webSocket;
-        if ((!_isRegistered && type != MessageType.Connect) || ws == null || ws.State != WebSocketState.Open)
+        if (!CanSend(connection, type) || cancellationToken.IsCancellationRequested)
         {
             return Task.CompletedTask;
         }
 
-        OutgoingMessage message = new(type, build, ws, cancellationToken);
+        OutgoingMessage message = new(type, build, connection, cancellationToken);
         if (!_outgoing.Writer.TryWrite(message))
         {
             // The client has been disposed
@@ -332,6 +410,10 @@ public sealed class AgentWebSocketClient : IDisposable
         }
         return message.Sent.Task;
     }
+
+    private bool CanSend(AgentConnection connection, MessageType type) =>
+        connection.IsActive && connection == _connection && connection.Socket.State == WebSocketState.Open &&
+        (connection.IsRegistered || type == MessageType.Connect);
 
     /// <summary>
     /// Sends the queued messages one at a time, in order, until the client is disposed.
@@ -344,26 +426,46 @@ public sealed class AgentWebSocketClient : IDisposable
         }
     }
 
+    /// <summary>
+    /// Sends a queued message, unless its connection has ended meanwhile. A message that cannot be serialized is
+    /// dropped; a failed or stalled write terminates the connection, as the socket can no longer be trusted, so that
+    /// the agent reconnects.
+    /// </summary>
     private async Task SendQueuedAsync(OutgoingMessage queued)
     {
+        AgentConnection connection = queued.Connection;
         AgentMessage? message = null;
         try
         {
             // A message queued for a lost or no longer registered connection is dropped, not sent on the next one
-            ClientWebSocket ws = queued.Socket;
-            if (ws != _webSocket || ws.State != WebSocketState.Open ||
-                (!_isRegistered && queued.Type != MessageType.Connect) ||
-                queued.CancellationToken.IsCancellationRequested || _lifetimeToken.IsCancellationRequested)
+            if (!CanSend(connection, queued.Type) || queued.CancellationToken.IsCancellationRequested)
             {
                 return;
             }
 
-            message = queued.Build();
-            await ws.SendAsync(message.ToBytes(), WebSocketMessageType.Binary, true, _lifetimeToken).ConfigureAwait(false);
+            try
+            {
+                message = queued.Build();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to serialize WebSocket message of type {Type}", queued.Type);
+                return;
+            }
+
+            using CancellationTokenSource sendCts = CancellationTokenSource.CreateLinkedTokenSource(connection.Token);
+            sendCts.CancelAfter(SendTimeout);
+            await connection.Socket.SendAsync(message.ToBytes(), WebSocketMessageType.Binary, true, sendCts.Token)
+                .ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to send WebSocket message ID {Id}, Type {Type}", message?.MessageId, queued.Type);
+            if (connection.IsActive)
+            {
+                _logger.LogWarning(ex, "Failed to send WebSocket message ID {Id}, Type {Type}; closing the connection",
+                    message?.MessageId, queued.Type);
+                connection.Terminate();
+            }
         }
         finally
         {
@@ -371,29 +473,20 @@ public sealed class AgentWebSocketClient : IDisposable
         }
     }
 
-    private async Task ReceiveLoopAsync(ClientWebSocket ws, CancellationToken stoppingToken)
+    private async Task ReceiveLoopAsync(AgentConnection connection)
     {
+        ClientWebSocket ws = connection.Socket;
+        CancellationToken token = connection.Token;
         byte[] buffer = new byte[8192];
         using MemoryStream ms = new MemoryStream();
 
-        while (ws.State == WebSocketState.Open && !stoppingToken.IsCancellationRequested)
+        while (ws.State == WebSocketState.Open && !token.IsCancellationRequested)
         {
             ms.SetLength(0);
-            WebSocketReceiveResult result;
-
-            do
+            if (!await ReceiveMessageAsync(connection, buffer, ms).ConfigureAwait(false))
             {
-                result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), stoppingToken).ConfigureAwait(false);
-
-                if (result.MessageType == WebSocketMessageType.Close)
-                {
-                    _logger.LogInformation("Server initiated WebSocket close: {StatusDescription}", result.CloseStatusDescription);
-                    await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closing", stoppingToken).ConfigureAwait(false);
-                    return;
-                }
-
-                await ms.WriteAsync(buffer.AsMemory(0, result.Count), stoppingToken).ConfigureAwait(false);
-            } while (!result.EndOfMessage);
+                return;
+            }
 
             if (ms.Length < AgentMessage.HeaderSize)
             {
@@ -407,20 +500,85 @@ public sealed class AgentWebSocketClient : IDisposable
 
                 if (agentMessage.Type == MessageType.Connect)
                 {
-                    if (HandleConnectResponse(agentMessage))
+                    if (HandleConnectResponse(connection, agentMessage))
                     {
                         return;
                     }
                 }
+                else if (!connection.IsRegistered)
+                {
+                    _logger.LogWarning("Ignoring message ID {Id}, Type {Type} ({TypeCode}) received before the agent was registered",
+                        agentMessage.MessageId, agentMessage.Type, agentMessage.TypeCode);
+                }
                 else
                 {
-                    _messageHandler?.Invoke(agentMessage);
+                    _messageHandler?.Invoke(connection, agentMessage);
                 }
             }
-            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            catch (Exception ex) when (!token.IsCancellationRequested)
             {
                 _logger.LogError(ex, "Error deserializing or processing received WebSocket message");
             }
+        }
+    }
+
+    /// <summary>
+    /// Reads the frames of the next message into the stream. A close frame, a non-binary message, or a message larger
+    /// than <see cref="MaxIncomingMessageSize"/> closes the connection.
+    /// </summary>
+    /// <returns>False when the connection has been closed.</returns>
+    private async Task<bool> ReceiveMessageAsync(AgentConnection connection, byte[] buffer, MemoryStream ms)
+    {
+        CancellationToken token = connection.Token;
+        WebSocketReceiveResult result;
+        do
+        {
+            result = await connection.Socket.ReceiveAsync(new ArraySegment<byte>(buffer), token).ConfigureAwait(false);
+
+            if (result.MessageType == WebSocketMessageType.Close)
+            {
+                _logger.LogInformation("Server initiated WebSocket close: {StatusDescription}", result.CloseStatusDescription);
+                await CloseAsync(connection, WebSocketCloseStatus.NormalClosure, "Closing").ConfigureAwait(false);
+                return false;
+            }
+
+            if (result.MessageType != WebSocketMessageType.Binary)
+            {
+                _logger.LogWarning("Received unsupported {MessageType} WebSocket message; closing the connection",
+                    result.MessageType);
+                await CloseAsync(connection, WebSocketCloseStatus.InvalidMessageType, "Only binary messages are supported")
+                    .ConfigureAwait(false);
+                return false;
+            }
+
+            if (ms.Length + result.Count > MaxIncomingMessageSize)
+            {
+                _logger.LogWarning("Received message larger than {MaxSize} bytes; closing the connection", MaxIncomingMessageSize);
+                await CloseAsync(connection, WebSocketCloseStatus.MessageTooBig, "Message too big").ConfigureAwait(false);
+                return false;
+            }
+
+            await ms.WriteAsync(buffer.AsMemory(0, result.Count), token).ConfigureAwait(false);
+        } while (!result.EndOfMessage);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Sends a close frame without waiting for the server's; the socket is aborted once the receiving loop returns.
+    /// </summary>
+    private async Task CloseAsync(AgentConnection connection, WebSocketCloseStatus status, string description)
+    {
+        try
+        {
+            using CancellationTokenSource closeCts = CancellationTokenSource.CreateLinkedTokenSource(connection.Token);
+            closeCts.CancelAfter(CloseTimeout);
+            await connection.Socket.CloseOutputAsync(status, description, closeCts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or InvalidOperationException
+                                       or ObjectDisposedException)
+        {
+            _logger.LogDebug(ex, "Failed to close the WebSocket connection gracefully");
         }
     }
 
@@ -457,22 +615,15 @@ public sealed class AgentWebSocketClient : IDisposable
 
         // Ends the sending task once it has dropped the messages still queued
         _outgoing.Writer.TryComplete();
+        // Also cancels the current connection, whose token is linked to the lifetime token
         _lifetimeCts.Cancel();
 
         // Synchronous dispose stops timers immediately without waiting for in-flight callbacks,
         // avoiding blocking the main game thread during plugin unload.
         _connectTimer.Dispose();
-        _connectRetryTimer.Dispose();
 
-        try
-        {
-            _webSocket?.Abort();
-            _webSocket?.Dispose();
-        }
-        catch
-        {
-            // Ignore
-        }
+        // The connecting task disposes the connection once its receiving loop has returned
+        _connection?.Terminate();
 
         // Safe after Cancel(): background operations only observe the cached, already cancelled _lifetimeToken.
         _lifetimeCts.Dispose();
@@ -482,12 +633,12 @@ public sealed class AgentWebSocketClient : IDisposable
     /// A queued message. Agent-initiated messages are built, which numbers and serializes them, only when sent,
     /// so that neither happens on the queuing thread and message IDs follow the sending order.
     /// </summary>
-    private sealed class OutgoingMessage(MessageType type, Func<AgentMessage> build, ClientWebSocket socket,
+    private sealed class OutgoingMessage(MessageType type, Func<AgentMessage> build, AgentConnection connection,
         CancellationToken cancellationToken)
     {
         public MessageType Type { get; } = type;
         public Func<AgentMessage> Build { get; } = build;
-        public ClientWebSocket Socket { get; } = socket;
+        public AgentConnection Connection { get; } = connection;
         public CancellationToken CancellationToken { get; } = cancellationToken;
         public TaskCompletionSource Sent { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }

@@ -27,6 +27,7 @@ public sealed class PlayerCommandHandlerTests : IDisposable
     private readonly IGameServer _game;
     private readonly FakeLogger _logger = new();
     private readonly PlayerRoleManager _roleManager = new(new AgentConfig());
+    private readonly TestConnection _connection = new();
     private readonly PlayerCommandHandler _handler;
     private readonly List<string> _gameCallsOffTheGameThread = [];
 
@@ -46,7 +47,7 @@ public sealed class PlayerCommandHandlerTests : IDisposable
     {
         PlayerIsOnTheServer(slot: 7);
 
-        _handler.HandleKickPlayer(Message(MessageType.KickPlayer, $$"""{"steam_id":{{SteamId}},"reason":"{{reason}}"}"""));
+        _handler.HandleKickPlayer(_connection, Message(MessageType.KickPlayer, $$"""{"steam_id":{{SteamId}},"reason":"{{reason}}"}"""));
         _game.DidNotReceiveWithAnyArgs().KickPlayer(default, default);
         RunWorldUpdate();
 
@@ -62,7 +63,7 @@ public sealed class PlayerCommandHandlerTests : IDisposable
     {
         PlayerIsOnTheServer(slot: 7);
 
-        _handler.HandleKickPlayer(Message(MessageType.KickPlayer, payload));
+        _handler.HandleKickPlayer(_connection, Message(MessageType.KickPlayer, payload));
         RunWorldUpdate();
 
         _game.Received(1).KickPlayer(7, NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED);
@@ -72,7 +73,7 @@ public sealed class PlayerCommandHandlerTests : IDisposable
     [Fact]
     public void PlayerWhoIsNotOnTheServerIsNotKicked()
     {
-        _handler.HandleKickPlayer(Message(MessageType.KickPlayer, $$"""{"steam_id":{{SteamId}},"reason":"KICKED"}"""));
+        _handler.HandleKickPlayer(_connection, Message(MessageType.KickPlayer, $$"""{"steam_id":{{SteamId}},"reason":"KICKED"}"""));
         RunWorldUpdate();
 
         _game.DidNotReceiveWithAnyArgs().KickPlayer(default, default);
@@ -88,7 +89,7 @@ public sealed class PlayerCommandHandlerTests : IDisposable
     [InlineData("""{"steam_id":"76561198000002001"}""")]
     public void KickRequestWithoutAPlayerIsRefusedWithoutTheGameThread(string payload)
     {
-        _handler.HandleKickPlayer(Message(MessageType.KickPlayer, payload));
+        _handler.HandleKickPlayer(_connection, Message(MessageType.KickPlayer, payload));
 
         Assert.Equal(0, _gameThread.PendingCount);
         Assert.Empty(_game.ReceivedCalls());
@@ -100,7 +101,7 @@ public sealed class PlayerCommandHandlerTests : IDisposable
     {
         PlayerIsOnTheServer(slot: 3);
 
-        _handler.HandleGrantRole(Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":"MODERATOR"}"""));
+        _handler.HandleGrantRole(_connection, Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":"MODERATOR"}"""));
         Assert.Null(AdminManager.GetPlayerAdminData(Player));
         RunWorldUpdate();
         Assert.Equal(50U, AdminManager.GetPlayerImmunity(Player));
@@ -112,7 +113,7 @@ public sealed class PlayerCommandHandlerTests : IDisposable
     [Fact]
     public void RoleIsNotGrantedToAPlayerWhoIsNotOnTheServer()
     {
-        _handler.HandleGrantRole(Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":"MODERATOR"}"""));
+        _handler.HandleGrantRole(_connection, Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":"MODERATOR"}"""));
         RunWorldUpdate();
 
         Assert.Null(AdminManager.GetPlayerAdminData(Player));
@@ -127,7 +128,7 @@ public sealed class PlayerCommandHandlerTests : IDisposable
     {
         _roleManager.Grant(SteamId, "MODERATOR");
 
-        _handler.HandleGrantRole(Message(MessageType.GrantRole, payload));
+        _handler.HandleGrantRole(_connection, Message(MessageType.GrantRole, payload));
         Assert.NotNull(AdminManager.GetPlayerAdminData(Player));
         RunWorldUpdate();
         Assert.Null(AdminManager.GetPlayerAdminData(Player));
@@ -141,7 +142,7 @@ public sealed class PlayerCommandHandlerTests : IDisposable
     {
         _roleManager.Grant(SteamId, "MODERATOR");
 
-        _handler.HandleGrantRole(Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":"STRANGER"}"""));
+        _handler.HandleGrantRole(_connection, Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":"STRANGER"}"""));
         _logger.AssertLogged(LogLevel.Warning, $"Cannot grant unknown role STRANGER to player {SteamId}");
         RunWorldUpdate();
 
@@ -158,7 +159,7 @@ public sealed class PlayerCommandHandlerTests : IDisposable
     {
         _roleManager.Grant(SteamId, "MODERATOR");
 
-        _handler.HandleGrantRole(Message(MessageType.GrantRole, payload));
+        _handler.HandleGrantRole(_connection, Message(MessageType.GrantRole, payload));
 
         Assert.Equal(0, _gameThread.PendingCount);
         Assert.Equal(50U, AdminManager.GetPlayerImmunity(Player));
@@ -170,10 +171,37 @@ public sealed class PlayerCommandHandlerTests : IDisposable
     {
         _game.FindPlayer(SteamId).Returns(_ => throw new InvalidOperationException("Entity system unavailable"));
 
-        _handler.HandleKickPlayer(Message(MessageType.KickPlayer, $$"""{"steam_id":{{SteamId}},"reason":"KICKED"}"""));
+        _handler.HandleKickPlayer(_connection, Message(MessageType.KickPlayer, $$"""{"steam_id":{{SteamId}},"reason":"KICKED"}"""));
         RunWorldUpdate();
 
         _logger.AssertLogged(LogLevel.Error, $"Failed to kick player {SteamId}");
+    }
+
+    [Fact]
+    public void KickQueuedForALostConnectionIsDropped()
+    {
+        PlayerIsOnTheServer(slot: 7);
+
+        _handler.HandleKickPlayer(_connection, Message(MessageType.KickPlayer, $$"""{"steam_id":{{SteamId}},"reason":"KICKED"}"""));
+        _connection.Lose();
+        RunWorldUpdate();
+
+        _game.DidNotReceiveWithAnyArgs().KickPlayer(default, default);
+        _logger.AssertLogged(LogLevel.Warning, $"Did not kick player {SteamId}: the connection that requested it was lost");
+    }
+
+    [Fact]
+    public void GrantQueuedForALostConnectionIsDropped()
+    {
+        PlayerIsOnTheServer(slot: 3);
+
+        _handler.HandleGrantRole(_connection, Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":"MODERATOR"}"""));
+        _connection.Lose();
+        RunWorldUpdate();
+
+        Assert.Null(AdminManager.GetPlayerAdminData(Player));
+        _logger.AssertLogged(LogLevel.Warning,
+            $"Did not grant role MODERATOR to player {SteamId}: the connection that requested it was lost");
     }
 
     private void PlayerIsOnTheServer(int slot)

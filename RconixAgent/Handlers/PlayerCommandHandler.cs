@@ -10,7 +10,8 @@ namespace RconixAgent.Handlers;
 /// <summary>
 /// Handles player management messages (KICK_PLAYER, GRANT_ROLE) received from the WebSocket server.
 /// Called on the WebSocket receiving thread, where requests are parsed and validated; the player lookups, kicks and
-/// admin data changes are posted to the main game thread, which also logs their outcome.
+/// admin data changes are posted to the main game thread, which also logs their outcome. A kick or grant still queued
+/// once the connection that requested it is lost is dropped; revocations always run, as they only take access away.
 /// </summary>
 public sealed class PlayerCommandHandler
 {
@@ -25,7 +26,7 @@ public sealed class PlayerCommandHandler
         _logger = logger;
     }
 
-    public void HandleKickPlayer(AgentMessage message)
+    public void HandleKickPlayer(IAgentConnection connection, AgentMessage message)
     {
         KickPlayerRequest? req = message.GetPayloadAsJsonSafe<KickPlayerRequest>();
         if (req == null || req.SteamId == 0)
@@ -39,6 +40,12 @@ public sealed class PlayerCommandHandler
         NetworkDisconnectionReason? disconnectionReason = ToDisconnectionReason(reason);
         _game.RunOnGameThread(() =>
         {
+            if (!connection.IsActive)
+            {
+                _logger.LogWarning("Did not kick player {SteamId}: the connection that requested it was lost", steamId);
+                return;
+            }
+
             try
             {
                 GamePlayer? player = _game.FindPlayer(steamId);
@@ -65,7 +72,7 @@ public sealed class PlayerCommandHandler
         });
     }
 
-    public void HandleGrantRole(AgentMessage message)
+    public void HandleGrantRole(IAgentConnection connection, AgentMessage message)
     {
         GrantRoleRequest? req = message.GetPayloadAsJsonSafe<GrantRoleRequest>();
         if (req == null || req.SteamId == 0)
@@ -92,6 +99,13 @@ public sealed class PlayerCommandHandler
 
         _game.RunOnGameThread(() =>
         {
+            // Roles are revoked when the connection is lost, so a grant from that connection must not run afterwards
+            if (!connection.IsActive)
+            {
+                _logger.LogWarning("Did not grant role {Role} to player {SteamId}: the connection that requested it was lost", role, steamId);
+                return;
+            }
+
             try
             {
                 if (_game.FindPlayer(steamId) == null)

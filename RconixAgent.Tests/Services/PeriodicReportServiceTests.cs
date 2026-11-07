@@ -86,19 +86,21 @@ public sealed class PeriodicReportServiceTests : IDisposable
         {
             AuthToken = "token",
             ServerUrl = _server.Url,
-            ReportIntervalSeconds = reportIntervalSeconds,
-            ReconnectDelaySeconds = 1
+            ReportIntervalSeconds = reportIntervalSeconds
         };
         IGameServer game = TestGameServer.Create(_gameThread);
         game.MapName.Returns("de_dust2");
         game.GetConVar("rcon_password").Returns("Xv8q-2LmT");
         StatsCollector statsCollector = new(game, config, "1.0.0", _logger);
-        _client = new AgentWebSocketClient(config, statsCollector.GetConnectPayload, _logger);
+        _client = new AgentWebSocketClient(config, statsCollector.GetConnectPayload, _logger)
+        {
+            ReconnectDelay = TimeSpan.FromSeconds(1)
+        };
         _service = new PeriodicReportService(config, statsCollector, _client, game, _logger);
 
         _gameThread.StartWorldUpdates();
         _service.Start();
-        _client.Start(_ => { });
+        _client.Start((_, _) => { });
     }
 
     public void Dispose()

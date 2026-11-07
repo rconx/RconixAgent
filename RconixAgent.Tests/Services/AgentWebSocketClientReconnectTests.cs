@@ -24,12 +24,15 @@ public sealed class AgentWebSocketClientReconnectTests : IDisposable
 
     public AgentWebSocketClientReconnectTests()
     {
-        _config = new AgentConfig { ServerUrl = _server.Url, ReconnectDelaySeconds = 1 };
+        _config = new AgentConfig { ServerUrl = _server.Url };
         _client = new AgentWebSocketClient(_config,
-            _ => Task.FromResult(new ConnectPayload { AuthToken = "token", AgentVersion = "1.0.0" }), _logger);
+            _ => Task.FromResult(new ConnectPayload { AuthToken = "token", AgentVersion = "1.0.0" }), _logger)
+        {
+            ReconnectDelay = TimeSpan.FromSeconds(1)
+        };
         _client.Registered += _registered.Handler;
         _client.Disconnected += _disconnected.Handler;
-        _client.Start(_ => { });
+        _client.Start((_, _) => { });
     }
 
     public enum ConnectionLoss
@@ -125,7 +128,7 @@ public sealed class AgentWebSocketClientReconnectTests : IDisposable
     public async Task RedirectReconnectsImmediatelyAndStaysWithTheNewServerAfterwards()
     {
         // The configured delay would outlast the test, so a reconnect must skip it
-        _config.ReconnectDelaySeconds = 60;
+        _client.ReconnectDelay = TimeSpan.FromSeconds(60);
         using (ServerConnection bootstrap = await _server.AcceptAsync())
         {
             AgentMessage connect = await bootstrap.ReceiveAsync(MessageType.Connect);
@@ -136,7 +139,7 @@ public sealed class AgentWebSocketClientReconnectTests : IDisposable
         using (ServerConnection regional = await _regionalServer.AcceptRegisteredAsync())
         {
             await _registered.NextAsync();
-            _config.ReconnectDelaySeconds = 1;
+            _client.ReconnectDelay = TimeSpan.FromSeconds(1);
             regional.Abort();
         }
 

@@ -33,7 +33,7 @@ internal sealed class RegisteredClient : IDisposable
             _ => Task.FromResult(new ConnectPayload { AuthToken = "token", AgentVersion = "1.0.0" }), NullLogger.Instance);
         EventRecorder registered = new();
         client.Registered += registered.Handler;
-        client.Start(_ => { });
+        client.Start((_, _) => { });
 
         ServerConnection connection = await server.AcceptRegisteredAsync();
         await registered.NextAsync();

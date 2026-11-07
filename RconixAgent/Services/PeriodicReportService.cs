@@ -48,7 +48,17 @@ public sealed class PeriodicReportService : IDisposable
         _wsClient.Disconnected += OnDisconnected;
     }
 
-    private void OnRegistered(object? sender, EventArgs e) => QueueConnectionChange(StartTimer);
+    private void OnRegistered(object? sender, EventArgs e)
+    {
+        // Raised on the receiving thread of the connection that has just been registered, so this is that connection,
+        // unless it has already been lost again
+        AgentConnection? connection = _wsClient.RegisteredConnection;
+        if (connection != null)
+        {
+            QueueConnectionChange(() => StartTimer(connection));
+        }
+    }
+
     private void OnDisconnected(object? sender, EventArgs e) => QueueConnectionChange(StopTimer);
 
     private void QueueConnectionChange(Action callback)
@@ -63,9 +73,12 @@ public sealed class PeriodicReportService : IDisposable
         });
     }
 
-    private void StartTimer()
+    /// <summary>
+    /// Starts reporting on the given connection; its reports are never sent on a later connection.
+    /// </summary>
+    private void StartTimer(AgentConnection connection)
     {
-        if (_isDisposed || !_wsClient.IsRegistered)
+        if (_isDisposed || !connection.IsActive)
         {
             return;
         }
@@ -90,7 +103,7 @@ public sealed class PeriodicReportService : IDisposable
             }
         }, token);
         TimeSpan interval = TimeSpan.FromSeconds(_config.ReportIntervalSeconds);
-        _timer = new Timer(state => _ = SendReportAsync(baseline, version, token), null, interval, interval);
+        _timer = new Timer(state => _ = SendReportAsync(connection, baseline, version, token), null, interval, interval);
     }
 
     private void StopTimer()
@@ -103,9 +116,9 @@ public sealed class PeriodicReportService : IDisposable
         _statsCollector.StopCollection();
     }
 
-    private async Task SendReportAsync(Task baseline, int version, CancellationToken token)
+    private async Task SendReportAsync(AgentConnection connection, Task baseline, int version, CancellationToken token)
     {
-        if (_isDisposed || !_wsClient.IsRegistered || version != Volatile.Read(ref _connectionVersion) ||
+        if (_isDisposed || !connection.IsActive || version != Volatile.Read(ref _connectionVersion) ||
             token.IsCancellationRequested || !baseline.IsCompleted)
         {
             return;
@@ -125,7 +138,7 @@ public sealed class PeriodicReportService : IDisposable
                 ReportPayload payload = await _statsCollector.GetReportPayload(token).ConfigureAwait(false);
                 if (version == Volatile.Read(ref _connectionVersion))
                 {
-                    await _wsClient.SendAsync(MessageType.Report, payload, token).ConfigureAwait(false);
+                    await connection.SendAsync(MessageType.Report, payload, token).ConfigureAwait(false);
                 }
             }
             finally

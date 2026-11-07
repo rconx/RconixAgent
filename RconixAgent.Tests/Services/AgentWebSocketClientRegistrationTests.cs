@@ -1,3 +1,4 @@
+using System.Net.WebSockets;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
@@ -17,6 +18,7 @@ public sealed class AgentWebSocketClientRegistrationTests : IDisposable
     private readonly EventRecorder _registered = new();
     private int _payloadRequests;
     private Func<int, ConnectPayload> _connectPayload = request => new ConnectPayload { AuthToken = "token", AgentVersion = $"attempt {request}" };
+    private Func<int, CancellationToken, Task<ConnectPayload>>? _connectPayloadAsync;
     private AgentWebSocketClient? _client;
 
     [Fact]
@@ -49,39 +51,51 @@ public sealed class AgentWebSocketClientRegistrationTests : IDisposable
     }
 
     [Fact]
-    public async Task ConnectIsSentAgainWhenTheServerDoesNotRespondInTime()
+    public async Task ConnectionIsReopenedWhenTheServerDoesNotRespondToConnectInTime()
     {
-        Start(new AgentConfig { ConnectResponseTimeoutSeconds = 1 });
-        using ServerConnection connection = await _server.AcceptAsync();
-        await connection.ReceiveAsync(MessageType.Connect);
+        Start(connectResponseTimeout: TimeSpan.FromSeconds(1));
+        using (ServerConnection first = await _server.AcceptAsync())
+        {
+            await first.ReceiveAsync(MessageType.Connect);
+            await first.Closed;
+        }
 
-        AgentMessage retry = await connection.ReceiveAsync(MessageType.Connect);
+        using ServerConnection second = await _server.AcceptAsync();
+        AgentMessage connect = await second.ReceiveAsync(MessageType.Connect);
 
-        Assert.Equal(2, retry.MessageId);
-        Assert.Equal("attempt 2", retry.GetPayloadAsJson<ConnectPayload>()?.AgentVersion);
+        Assert.Equal(2, connect.MessageId);
+        Assert.Equal("attempt 2", connect.GetPayloadAsJson<ConnectPayload>()?.AgentVersion);
+        await second.RespondAsync(connect, new ConnectResponse { Success = true });
+        await _registered.NextAsync();
+        _logger.AssertLogged(LogLevel.Warning, "The server did not respond to CONNECT within 1s, reconnecting");
     }
 
     [Fact]
     public async Task InvalidConnectResponseIsIgnored()
     {
-        Start(new AgentConfig { ConnectResponseTimeoutSeconds = 1 });
+        Start(connectResponseTimeout: TimeSpan.FromSeconds(1));
         using ServerConnection connection = await _server.AcceptAsync();
         AgentMessage connect = await connection.ReceiveAsync(MessageType.Connect);
 
         await connection.SendAsync(new AgentMessage(connect.MessageId, MessageType.Connect, Encoding.UTF8.GetBytes("not json")));
 
-        await connection.ReceiveAsync(MessageType.Connect);
+        // Left unanswered, so the connection is closed once the response timeout has passed
+        await connection.Closed;
         Assert.False(_client!.IsRegistered);
         _logger.AssertLogged(LogLevel.Warning, "Received invalid CONNECT response from server: not json");
     }
 
     [Fact]
-    public async Task ConnectPayloadThatCannotBeGatheredIsRetried()
+    public async Task ConnectPayloadThatCannotBeGatheredIsGatheredAgainOnTheNextConnection()
     {
         _connectPayload = request => request == 1
             ? throw new InvalidOperationException("The map has not loaded")
             : new ConnectPayload { AuthToken = "token", AgentVersion = $"attempt {request}" };
-        Start(new AgentConfig { ConnectResponseTimeoutSeconds = 1 });
+        Start();
+        using (ServerConnection first = await _server.AcceptAsync())
+        {
+            await first.Closed;
+        }
         using ServerConnection connection = await _server.AcceptAsync();
 
         AgentMessage connect = await connection.ReceiveAsync(MessageType.Connect);
@@ -158,26 +172,78 @@ public sealed class AgentWebSocketClientRegistrationTests : IDisposable
     }
 
     [Fact]
+    public async Task ConnectResponsesThatDoNotAnswerTheConnectAreIgnored()
+    {
+        Start();
+        using ServerConnection connection = await _server.AcceptAsync();
+        AgentMessage connect = await connection.ReceiveAsync(MessageType.Connect);
+
+        await connection.SendAsync(AgentMessage.CreateJson(42, MessageType.Connect, new ConnectResponse { Message = "Invalid authentication token" }));
+        await connection.SendAsync(AgentMessage.CreateJson(-1, MessageType.Connect, new ConnectResponse { Success = true, Message = "Forged" }));
+        await connection.RespondAsync(connect, new ConnectResponse { Success = true, Message = "Welcome" });
+        await _registered.NextAsync();
+
+        Assert.True(_client!.IsRegistered);
+        Assert.Equal(WebSocketState.Open, connection.State);
+        _logger.AssertLogged(LogLevel.Warning, "Ignoring CONNECT response with ID 42");
+        _logger.AssertLogged(LogLevel.Warning, "Ignoring CONNECT response with ID -1");
+        _logger.AssertNotLogged("Invalid authentication token");
+        _logger.AssertNotLogged("Forged");
+    }
+
+    [Fact]
+    public async Task ConnectPayloadCollectionEndsWithItsConnection()
+    {
+        TaskCompletionSource<CancellationToken> collecting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _connectPayloadAsync = async (request, token) =>
+        {
+            if (request == 1)
+            {
+                collecting.TrySetResult(token);
+                await Task.Delay(Timeout.Infinite, token);
+            }
+            return new ConnectPayload { AuthToken = "token", AgentVersion = $"attempt {request}" };
+        };
+        Start();
+        using (ServerConnection first = await _server.AcceptAsync())
+        {
+            CancellationToken collection = await collecting.Task.WaitAsync(AgentServer.Timeout);
+            first.Abort();
+            await Task.Delay(Timeout.Infinite, collection).ContinueWith(_ => { }, TaskScheduler.Default).WaitAsync(AgentServer.Timeout);
+        }
+
+        using ServerConnection second = await _server.AcceptAsync();
+        AgentMessage connect = await second.ReceiveAsync(MessageType.Connect);
+        Assert.Equal("attempt 2", connect.GetPayloadAsJson<ConnectPayload>()?.AgentVersion);
+        await second.AssertNoMessageAsync(TimeSpan.FromMilliseconds(500));
+    }
+
+    [Fact]
     public async Task StartingAgainDoesNotOpenAnotherConnection()
     {
         Start();
-        _client!.Start(_handled.Record);
+        _client!.Start((_, message) => _handled.Record(message));
         using ServerConnection connection = await _server.AcceptAsync();
 
         await _server.AssertNoConnectionAsync(TimeSpan.FromMilliseconds(500));
     }
 
-    private void Start(AgentConfig? config = null)
+    private void Start(TimeSpan? connectResponseTimeout = null)
     {
-        config ??= new AgentConfig();
-        config.ServerUrl = _server.Url;
-        _client = new AgentWebSocketClient(config, _ =>
+        _client = new AgentWebSocketClient(new AgentConfig { ServerUrl = _server.Url }, token =>
         {
             int request = Interlocked.Increment(ref _payloadRequests);
-            return Task.FromResult(_connectPayload(request));
-        }, _logger);
+            return _connectPayloadAsync?.Invoke(request, token) ?? Task.FromResult(_connectPayload(request));
+        }, _logger)
+        {
+            ReconnectDelay = TimeSpan.FromSeconds(1)
+        };
+        if (connectResponseTimeout.HasValue)
+        {
+            _client.ConnectResponseTimeout = connectResponseTimeout.Value;
+        }
         _client.Registered += _registered.Handler;
-        _client.Start(_handled.Record);
+        _client.Start((_, message) => _handled.Record(message));
     }
 
     public void Dispose()

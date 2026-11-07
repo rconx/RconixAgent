@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net.WebSockets;
+using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
@@ -15,17 +17,22 @@ public sealed class AgentWebSocketClientMessagingTests : IDisposable
     private readonly AgentServer _server = new();
     private readonly FakeLogger _logger = new();
     private readonly Recorder<AgentMessage> _handled = new();
+    private readonly Recorder<IAgentConnection> _connections = new();
     private readonly EventRecorder _registered = new();
     private readonly AgentWebSocketClient _client;
     private Action<AgentMessage>? _beforeHandling;
 
     public AgentWebSocketClientMessagingTests()
     {
-        _client = new AgentWebSocketClient(new AgentConfig { ServerUrl = _server.Url, ReconnectDelaySeconds = 1 },
-            _ => Task.FromResult(new ConnectPayload { AuthToken = "token", AgentVersion = "1.0.0" }), _logger);
-        _client.Registered += _registered.Handler;
-        _client.Start(message =>
+        _client = new AgentWebSocketClient(new AgentConfig { ServerUrl = _server.Url },
+            _ => Task.FromResult(new ConnectPayload { AuthToken = "token", AgentVersion = "1.0.0" }), _logger)
         {
+            ReconnectDelay = TimeSpan.FromSeconds(1)
+        };
+        _client.Registered += _registered.Handler;
+        _client.Start((connection, message) =>
+        {
+            _connections.Record(connection);
             _beforeHandling?.Invoke(message);
             _handled.Record(message);
         });
@@ -85,6 +92,106 @@ public sealed class AgentWebSocketClientMessagingTests : IDisposable
         Assert.Equal(-8, (await _handled.NextAsync()).MessageId);
         Assert.Equal(1, _handled.Count);
         _logger.AssertLogged(LogLevel.Warning, "Received message shorter than header size (2 < 3)");
+    }
+
+    [Fact]
+    public async Task MessageOfTheLargestAllowedSizeIsHandled()
+    {
+        using ServerConnection connection = await _server.AcceptRegisteredAsync();
+        byte[] payload = new byte[AgentWebSocketClient.MaxIncomingMessageSize - AgentMessage.HeaderSize];
+
+        await connection.SendAsync(new AgentMessage(-7, MessageType.KickPlayer, payload));
+
+        Assert.Equal(payload.Length, (await _handled.NextAsync()).Payload.Length);
+    }
+
+    [Fact]
+    public async Task MessageLargerThanTheLimitClosesTheConnection()
+    {
+        using (ServerConnection first = await _server.AcceptRegisteredAsync())
+        {
+            byte[] payload = new byte[AgentWebSocketClient.MaxIncomingMessageSize - AgentMessage.HeaderSize + 1];
+
+            await first.SendAsync(new AgentMessage(-7, MessageType.KickPlayer, payload));
+
+            await first.Closed;
+            Assert.Equal(WebSocketCloseStatus.MessageTooBig, first.CloseStatus);
+        }
+
+        using ServerConnection second = await _server.AcceptAsync();
+        await second.ReceiveAsync(MessageType.Connect);
+        Assert.Equal(0, _handled.Count);
+        _logger.AssertLogged(LogLevel.Warning, $"Received message larger than {AgentWebSocketClient.MaxIncomingMessageSize} bytes");
+    }
+
+    [Fact]
+    public async Task TextMessageClosesTheConnection()
+    {
+        using (ServerConnection first = await _server.AcceptRegisteredAsync())
+        {
+            await first.SendRawAsync(Encoding.UTF8.GetBytes("""{"steam_id":1}"""), messageType: WebSocketMessageType.Text);
+
+            await first.Closed;
+            Assert.Equal(WebSocketCloseStatus.InvalidMessageType, first.CloseStatus);
+        }
+
+        using ServerConnection second = await _server.AcceptAsync();
+        await second.ReceiveAsync(MessageType.Connect);
+        Assert.Equal(0, _handled.Count);
+        _logger.AssertLogged(LogLevel.Warning, "Received unsupported Text WebSocket message; closing the connection");
+    }
+
+    [Fact]
+    public async Task MessagesReceivedBeforeRegistrationAreNotHandled()
+    {
+        using ServerConnection connection = await _server.AcceptAsync();
+        AgentMessage connect = await connection.ReceiveAsync(MessageType.Connect);
+
+        await connection.SendAsync(new AgentMessage(-1, MessageType.SetRconPassword));
+        await connection.RespondAsync(connect, new ConnectResponse { Success = true });
+        await connection.SendAsync(new AgentMessage(-2, MessageType.SetRconPassword));
+
+        Assert.Equal(-2, (await _handled.NextAsync()).MessageId);
+        Assert.Equal(1, _handled.Count);
+        _logger.AssertLogged(LogLevel.Warning, "Ignoring message ID -1, Type SetRconPassword (15) received before the agent was registered");
+    }
+
+    [Fact]
+    public async Task ResponseToARequestFromALostConnectionIsNotSentOnTheNextOne()
+    {
+        IAgentConnection requester;
+        using (ServerConnection first = await _server.AcceptRegisteredAsync())
+        {
+            await _registered.NextAsync();
+            await first.SendAsync(new AgentMessage(-4, MessageType.SetRconPassword));
+            requester = await _connections.NextAsync();
+            Assert.True(requester.IsActive);
+            first.Abort();
+        }
+
+        using ServerConnection second = await _server.AcceptRegisteredAsync();
+        await _registered.NextAsync();
+        Assert.False(requester.IsActive);
+        requester.Send(AgentMessage.CreateJson(-4, MessageType.SetRconPassword, new SetRconPasswordResponse { Success = true }));
+        _client.Send(MessageType.PlayerChat, new PlayerChatMessagePayload { Message = "fresh" });
+
+        AgentMessage next = await second.ReceiveAsync(MessageType.PlayerChat);
+        Assert.Equal("fresh", next.GetPayloadAsJson<PlayerChatMessagePayload>()?.Message);
+    }
+
+    [Fact]
+    public async Task MessageThatCannotBeSerializedIsDroppedWithoutClosingTheConnection()
+    {
+        using ServerConnection connection = await _server.AcceptRegisteredAsync();
+        await _registered.NextAsync();
+
+        _client.Send(MessageType.PlayerChat, new FailingPayload());
+        _client.Send(MessageType.PlayerChat, new PlayerChatMessagePayload { Message = "next" });
+
+        AgentMessage next = await connection.ReceiveAsync(MessageType.PlayerChat);
+        Assert.Equal("next", next.GetPayloadAsJson<PlayerChatMessagePayload>()?.Message);
+        Assert.Equal(WebSocketState.Open, connection.State);
+        _logger.AssertLogged(LogLevel.Error, "Failed to serialize WebSocket message of type PlayerChat");
     }
 
     [Fact]
@@ -222,6 +329,15 @@ public sealed class AgentWebSocketClientMessagingTests : IDisposable
     {
         _client.Dispose();
         _server.Dispose();
+    }
+
+    /// <summary>
+    /// A payload whose serialization fails.
+    /// </summary>
+    private sealed class FailingPayload
+    {
+        [JsonPropertyName("value")]
+        public string Value => throw new InvalidOperationException("Serialization failure");
     }
 
     /// <summary>

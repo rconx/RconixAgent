@@ -35,7 +35,7 @@ public sealed class AgentTests : IDisposable
         _game = TestGameServer.Create(_gameThread);
         _game.MapName.Returns("de_mirage");
         _game.FindPlayer(SteamId).Returns(TestGameServer.Player(slot: 4, steamId: SteamId));
-        _config = new AgentConfig { AuthToken = "token", ServerUrl = _server.Url, ReportIntervalSeconds = 0, ReconnectDelaySeconds = 1 };
+        _config = new AgentConfig { AuthToken = "token", ServerUrl = _server.Url, ReportIntervalSeconds = 0 };
         _agent = new Agent(_game, _config, "1.2.3", _logger);
     }
 

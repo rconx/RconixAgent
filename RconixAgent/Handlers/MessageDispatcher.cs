@@ -1,11 +1,13 @@
 using Microsoft.Extensions.Logging;
 using RconixAgent.Protocol;
+using RconixAgent.Services;
 
 namespace RconixAgent.Handlers;
 
 /// <summary>
 /// Routes incoming WebSocket messages to appropriate handlers and dispatches responses.
-/// Called on the WebSocket receiving thread; the handlers post only their game actions to the main game thread.
+/// Called on the WebSocket receiving thread, only for a registered connection; the handlers post only their game actions
+/// to the main game thread, and drop them, and their responses, once that connection has been lost.
 /// </summary>
 public sealed class MessageDispatcher
 {
@@ -23,7 +25,7 @@ public sealed class MessageDispatcher
         _logger = logger;
     }
 
-    public void Dispatch(AgentMessage message)
+    public void Dispatch(IAgentConnection connection, AgentMessage message)
     {
         _logger.LogDebug("Received message ID: {MessageId}, Type: {Type} ({TypeCode}), Payload size: {Length} bytes",
             message.MessageId, message.Type, message.TypeCode, message.Payload.Length);
@@ -31,13 +33,13 @@ public sealed class MessageDispatcher
         switch (message.Type)
         {
             case MessageType.KickPlayer:
-                _playerCommandHandler.HandleKickPlayer(message);
+                _playerCommandHandler.HandleKickPlayer(connection, message);
                 break;
             case MessageType.GrantRole:
-                _playerCommandHandler.HandleGrantRole(message);
+                _playerCommandHandler.HandleGrantRole(connection, message);
                 break;
             case MessageType.SetRconPassword:
-                _rconCommandHandler.HandleSetRconPassword(message);
+                _rconCommandHandler.HandleSetRconPassword(connection, message);
                 break;
             default:
                 _logger.LogWarning("No handler registered for message type {Type} ({TypeCode})", message.Type, message.TypeCode);

@@ -23,7 +23,7 @@ public sealed class RconCommandHandlerTests : IDisposable
 
     private readonly GameThread _gameThread = new();
     private readonly IGameServer _game;
-    private readonly ConcurrentQueue<AgentMessage> _sent = new();
+    private readonly TestConnection _connection = new();
     private readonly FakeLogger _logger = new();
     private bool _writtenOffTheGameThread;
 
@@ -44,7 +44,7 @@ public sealed class RconCommandHandlerTests : IDisposable
         Change(new AgentConfig(), -7, Json(password));
 
         _game.Received(1).SetConVar("rcon_password", password);
-        AgentMessage response = Assert.Single(_sent);
+        AgentMessage response = Assert.Single(_connection.Sent);
         Assert.Equal(-7, response.MessageId);
         Assert.Equal(MessageType.SetRconPassword, response.Type);
         Assert.Equal("""{"success":true}""", response.GetPayloadAsString());
@@ -57,7 +57,7 @@ public sealed class RconCommandHandlerTests : IDisposable
         Change(new AgentConfig(), -7, Json(""));
 
         _game.Received(1).SetConVar("rcon_password", "");
-        Assert.Equal("""{"success":true}""", Assert.Single(_sent).GetPayloadAsString());
+        Assert.Equal("""{"success":true}""", Assert.Single(_connection.Sent).GetPayloadAsString());
         _logger.AssertLogged(LogLevel.Information, "rcon_password was cleared by the panel, RCON is off");
     }
 
@@ -69,7 +69,7 @@ public sealed class RconCommandHandlerTests : IDisposable
         Refuse(new AgentConfig { RconServerManagementEnabled = false }, -8, Json(password));
 
         _game.DidNotReceiveWithAnyArgs().SetConVar(default!, default!);
-        AgentMessage response = Assert.Single(_sent);
+        AgentMessage response = Assert.Single(_connection.Sent);
         Assert.Equal(-8, response.MessageId);
         Assert.Equal("""{"success":false,"error":"RCON server management is disabled in the agent config"}""",
             response.GetPayloadAsString());
@@ -91,7 +91,7 @@ public sealed class RconCommandHandlerTests : IDisposable
         Refuse(new AgentConfig(), -9, Json(password));
 
         _game.DidNotReceiveWithAnyArgs().SetConVar(default!, default!);
-        AgentMessage response = Assert.Single(_sent);
+        AgentMessage response = Assert.Single(_connection.Sent);
         Assert.Equal(-9, response.MessageId);
         Assert.Equal(InvalidPasswordResponse, response.GetPayloadAsString());
         _logger.AssertLogged(LogLevel.Warning, "Refused to change rcon_password: the requested password is invalid");
@@ -108,7 +108,7 @@ public sealed class RconCommandHandlerTests : IDisposable
         Refuse(new AgentConfig(), -9, payload);
 
         _game.DidNotReceiveWithAnyArgs().SetConVar(default!, default!);
-        Assert.Equal(InvalidPasswordResponse, Assert.Single(_sent).GetPayloadAsString());
+        Assert.Equal(InvalidPasswordResponse, Assert.Single(_connection.Sent).GetPayloadAsString());
     }
 
     [Fact]
@@ -119,10 +119,22 @@ public sealed class RconCommandHandlerTests : IDisposable
 
         Change(new AgentConfig(), -10, Json("Xv8q-2LmT"));
 
-        AgentMessage response = Assert.Single(_sent);
+        AgentMessage response = Assert.Single(_connection.Sent);
         Assert.Equal(-10, response.MessageId);
         Assert.Equal("""{"success":false,"error":"Failed to change rcon_password"}""", response.GetPayloadAsString());
         Assert.Same(failure, Assert.Single(_logger.Collector.GetSnapshot(), record => record.Level == LogLevel.Error).Exception);
+    }
+
+    [Fact]
+    public void PasswordQueuedForALostConnectionIsNotWrittenOrAnswered()
+    {
+        Handle(new AgentConfig(), -7, Json("Xv8q-2LmT"));
+        _connection.Lose();
+        _gameThread.RunWorldUpdate();
+
+        _game.DidNotReceiveWithAnyArgs().SetConVar(default!, default!);
+        Assert.Empty(_connection.Sent);
+        _logger.AssertLogged(LogLevel.Warning, "Did not change rcon_password: the connection that requested it was lost");
     }
 
     /// <summary>
@@ -133,7 +145,7 @@ public sealed class RconCommandHandlerTests : IDisposable
         Handle(config, messageId, payload);
         Assert.Equal(1, _gameThread.PendingCount);
         Assert.Empty(_game.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IGameServer.SetConVar)));
-        Assert.Empty(_sent);
+        Assert.Empty(_connection.Sent);
 
         _gameThread.RunWorldUpdate();
 
@@ -152,8 +164,8 @@ public sealed class RconCommandHandlerTests : IDisposable
 
     private void Handle(AgentConfig config, short messageId, string payload)
     {
-        RconCommandHandler handler = new(config, _game, _sent.Enqueue, _logger);
-        handler.HandleSetRconPassword(new AgentMessage(messageId, MessageType.SetRconPassword, Encoding.UTF8.GetBytes(payload)));
+        RconCommandHandler handler = new(config, _game, _logger);
+        handler.HandleSetRconPassword(_connection, new AgentMessage(messageId, MessageType.SetRconPassword, Encoding.UTF8.GetBytes(payload)));
     }
 
     public void Dispose() => _gameThread.Dispose();
