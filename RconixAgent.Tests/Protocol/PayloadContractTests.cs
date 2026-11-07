@@ -247,6 +247,70 @@ public sealed class PayloadContractTests
         Assert.Equal("Xv8q-2LmT", Read<SetRconPasswordRequest>("""{"password":"Xv8q-2LmT"}""")?.Password);
     }
 
+    [Fact]
+    public void AdminKickPlayerRequest()
+    {
+        AdminKickPlayerRequest request = new()
+        {
+            ActorSteamId = 76561198000000002,
+            ActorNickname = "AdminOne",
+            SteamId = 76561198000000001,
+            Nickname = "PlayerOne"
+        };
+
+        AssertJson(
+            """{"actor_steam_id":76561198000000002,"actor_nickname":"AdminOne","steam_id":76561198000000001,"nickname":"PlayerOne"}""",
+            MessageType.AdminKickPlayer, request);
+    }
+
+    [Fact]
+    public void AdminKickPlayerResponseIsRead()
+    {
+        Assert.True(Read<AdminKickPlayerResponse>("""{"success":true}""")!.Success);
+        Assert.False(Read<AdminKickPlayerResponse>("""{"success":false}""")!.Success);
+    }
+
+    [Fact]
+    public void AdminBanPlayerRequest()
+    {
+        AdminBanPlayerRequest request = new()
+        {
+            ActorSteamId = 76561198000000002,
+            ActorNickname = "AdminOne",
+            SteamId = 76561198000000001,
+            Nickname = "PlayerOne",
+            DurationSeconds = 86400,
+            Reason = "Cheating"
+        };
+
+        AssertJson(
+            """{"actor_steam_id":76561198000000002,"actor_nickname":"AdminOne","steam_id":76561198000000001,"nickname":"PlayerOne","duration_seconds":86400,"reason":"Cheating"}""",
+            MessageType.AdminBanPlayer, request);
+    }
+
+    [Fact]
+    public void AdminBanPlayerRequestFromTheServerConsoleWithoutAReason()
+    {
+        AdminBanPlayerRequest request = new() { SteamId = 76561198000000001, Nickname = "PlayerOne" };
+
+        AssertJson("""{"actor_steam_id":0,"steam_id":76561198000000001,"nickname":"PlayerOne","duration_seconds":0}""",
+            MessageType.AdminBanPlayer, request);
+    }
+
+    [Fact]
+    public void AdminBanPlayerResponsesAreRead()
+    {
+        AdminBanPlayerResponse? banned = Read<AdminBanPlayerResponse>("""{"success":true,"error":null,"expires_at":1792300000000}""");
+        Assert.True(banned!.Success);
+        Assert.Null(banned.Error);
+        Assert.Equal(1792300000000, banned.ExpiresAt);
+
+        AdminBanPlayerResponse? refused = Read<AdminBanPlayerResponse>("""{"success":false,"error":"ALREADY_BANNED","expires_at":null}""");
+        Assert.False(refused!.Success);
+        Assert.Equal(BanPlayerError.AlreadyBanned, refused.Error);
+        Assert.Null(refused.ExpiresAt);
+    }
+
     private static void AssertJson<T>(string expected, MessageType type, T payload) =>
         Assert.Equal(expected, AgentMessage.CreateJson(1, type, payload).GetPayloadAsString());
 

@@ -3,7 +3,10 @@ using System.Reflection;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Plugin.Host;
+using CounterStrikeSharp.API.Modules.Admin;
+using CounterStrikeSharp.API.Modules.Commands;
 using CounterStrikeSharp.API.Modules.Cvars;
+using CounterStrikeSharp.API.Modules.Entities;
 using CounterStrikeSharp.API.Modules.Events;
 using CounterStrikeSharp.API.Modules.Utils;
 using CounterStrikeSharp.API.ValveConstants.Protobuf;
@@ -26,11 +29,14 @@ public sealed class CounterStrikeSharpGameServer : IGameServer
     public event EventHandler<PlayerChatEventArgs>? PlayerChatted;
     public event EventHandler? RoundStarted;
 
+    private readonly BasePlugin _plugin;
+
     /// <summary>
     /// Subscribes to the game events of the plugin. Must be called on the main game thread.
     /// </summary>
     public CounterStrikeSharpGameServer(BasePlugin plugin)
     {
+        _plugin = plugin;
         plugin.RegisterListener<Listeners.OnTick>(() => Tick?.Invoke(this, new TickEventArgs(Stopwatch.GetTimestamp())));
         plugin.RegisterListener<Listeners.OnServerPreEntityThink>(() => EntityThinkStarted?.Invoke(this, new TickEventArgs(Stopwatch.GetTimestamp())));
         plugin.RegisterListener<Listeners.OnServerPostEntityThink>(() => EntityThinkEnded?.Invoke(this, new TickEventArgs(Stopwatch.GetTimestamp())));
@@ -91,6 +97,28 @@ public sealed class CounterStrikeSharpGameServer : IGameServer
     public GamePlayer? FindPlayer(ulong steamId) => ToGamePlayer(Utilities.GetPlayerFromSteamId64(steamId));
 
     public void KickPlayer(int slot, NetworkDisconnectionReason reason) => Utilities.GetPlayerFromSlot(slot)?.Disconnect(reason);
+
+    public void RegisterCommand(string name, string description, Action<GameCommand> handler) =>
+        _plugin.AddCommand(name, description, (controller, info) =>
+        {
+            bool isChat = info.CallingContext == CommandCallingContext.Chat;
+            handler(new GameCommand(ToGamePlayer(controller), info.ArgString,
+                message => info.ReplyToCommand(isChat ? message : WithoutColors(message)), isChat));
+        });
+
+    public bool HasPermission(ulong steamId, string flag) => AdminManager.PlayerHasPermissions(new SteamID(steamId), flag);
+
+    public bool CanTarget(ulong callerSteamId, ulong targetSteamId) =>
+        AdminManager.CanPlayerTarget(new SteamID(callerSteamId), new SteamID(targetSteamId));
+
+    public void PrintToChat(int slot, string message) => Utilities.GetPlayerFromSlot(slot)?.PrintToChat(message);
+
+    public void PrintToServerConsole(string message) => Server.PrintToConsole(WithoutColors(message));
+
+    /// <summary>
+    /// Removes the chat colors, which are control characters, for a console, where they are not rendered.
+    /// </summary>
+    private static string WithoutColors(string message) => string.Concat(message.Where(c => !char.IsControl(c))).TrimStart();
 
     public RoundInfo? GetCurrentRound()
     {
