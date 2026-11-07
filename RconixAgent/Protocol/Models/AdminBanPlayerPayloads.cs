@@ -22,8 +22,13 @@ public sealed class AdminBanPlayerRequest
     [JsonPropertyName("steam_id")]
     public ulong SteamId { get; set; }
 
+    /// <summary>
+    /// Nickname of the banned player, or null when they are not on the server and are banned by their SteamID64.
+    /// Always written, as null rather than left out.
+    /// </summary>
     [JsonPropertyName("nickname")]
-    public string Nickname { get; set; } = string.Empty;
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public string? Nickname { get; set; }
 
     /// <summary>
     /// How long the ban lasts; 0 bans the player permanently.

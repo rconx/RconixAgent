@@ -57,7 +57,7 @@ public sealed class PlayerModerationService
     /// caller may not kick the player, which they have been told.</returns>
     public Task Kick(GamePlayer? caller, GamePlayer target, Action<string> reply)
     {
-        if (!TryAuthorize(caller, target, KickPermission, "kick", reply, out ulong actorSteamId, out ulong targetSteamId))
+        if (!TryAuthorize(caller, target, KickPermission, "kick", reply, out ulong actorSteamId))
         {
             return Task.CompletedTask;
         }
@@ -66,7 +66,7 @@ public sealed class PlayerModerationService
         {
             ActorSteamId = actorSteamId,
             ActorNickname = caller?.Name,
-            SteamId = targetSteamId,
+            SteamId = PlayerUtils.ResolveSteamId(target),
             Nickname = target.Name
         };
         return KickAsync(ToCallerId(caller, actorSteamId), request);
@@ -78,28 +78,26 @@ public sealed class PlayerModerationService
     /// <param name="durationSeconds">How long the ban lasts; 0 bans the player permanently.</param>
     /// <returns>A task that completes once the ban has been handled, which never fails; a completed task if the
     /// caller may not ban the player, which they have been told.</returns>
-    public Task Ban(GamePlayer? caller, GamePlayer target, long durationSeconds, string? reason, Action<string> reply)
-    {
-        if (!TryAuthorize(caller, target, BanPermission, "ban", reply, out ulong actorSteamId, out ulong targetSteamId))
-        {
-            return Task.CompletedTask;
-        }
+    public Task Ban(GamePlayer? caller, GamePlayer target, long durationSeconds, string? reason, Action<string> reply) =>
+        TryAuthorize(caller, target, BanPermission, "ban", reply, out ulong actorSteamId)
+            ? BanAsync(caller, actorSteamId, PlayerUtils.ResolveSteamId(target), target.Name, durationSeconds, reason)
+            : Task.CompletedTask;
 
-        AdminBanPlayerRequest request = new()
-        {
-            ActorSteamId = actorSteamId,
-            ActorNickname = caller?.Name,
-            SteamId = targetSteamId,
-            Nickname = target.Name,
-            DurationSeconds = durationSeconds,
-            Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()
-        };
-        return BanAsync(ToCallerId(caller, actorSteamId), request);
+    /// <summary>
+    /// Asks the agent server to ban a player who is not on the server, by their SteamID64, with no nickname; kicks them
+    /// should they have joined by the time the server answers.
+    /// </summary>
+    /// <inheritdoc cref="Ban(GamePlayer, GamePlayer, long, string, Action{string})"/>
+    public Task BanAbsent(GamePlayer? caller, ulong steamId, long durationSeconds, string? reason, Action<string> reply)
+    {
+        return TryAuthorize(caller, steamId, Describe(null, steamId), BanPermission, "ban", reply, out ulong actorSteamId)
+            ? BanAsync(caller, actorSteamId, steamId, nickname: null, durationSeconds, reason)
+            : Task.CompletedTask;
     }
 
     private async Task KickAsync(ulong? callerSteamId, AdminKickPlayerRequest request)
     {
-        string name = request.Nickname;
+        string name = Describe(request.Nickname, request.SteamId);
         try
         {
             AgentMessage message = await _requests
@@ -135,9 +133,22 @@ public sealed class PlayerModerationService
         }
     }
 
-    private async Task BanAsync(ulong? callerSteamId, AdminBanPlayerRequest request)
+    /// <param name="nickname">The nickname of the player, or null when they are not on the server.</param>
+    private async Task BanAsync(GamePlayer? caller, ulong actorSteamId, ulong targetSteamId, string? nickname,
+        long durationSeconds, string? reason)
     {
-        string name = request.Nickname;
+        ulong? callerSteamId = ToCallerId(caller, actorSteamId);
+        bool wasOnServer = nickname != null;
+        string name = Describe(nickname, targetSteamId);
+        AdminBanPlayerRequest request = new()
+        {
+            ActorSteamId = actorSteamId,
+            ActorNickname = caller?.Name,
+            SteamId = targetSteamId,
+            Nickname = nickname,
+            DurationSeconds = durationSeconds,
+            Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()
+        };
         try
         {
             AgentMessage message = await _requests
@@ -162,11 +173,11 @@ public sealed class PlayerModerationService
                 return;
             }
 
-            string duration = FormatBanDuration(request.DurationSeconds);
+            string banned = $"{Prefix}{Green}Banned {Gold}{name}{Green} {FormatBanDuration(request.DurationSeconds)}";
             await _game.RunOnGameThreadAsync(() =>
                 RemovePlayer(callerSteamId, request.SteamId, request.ActorSteamId,
-                    NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKBANADDED, "Banned", $"{Prefix}{Green}Banned {Gold}{name}{Green} {duration}.",
-                    $"{Prefix}{Green}Banned {Gold}{name}{Green} {duration}; they had already left the server."))
+                    NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKBANADDED, "Banned", banned + ".",
+                    wasOnServer ? banned + "; they had already left the server." : banned + "."))
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -216,9 +227,8 @@ public sealed class PlayerModerationService
     }
 
     private bool TryAuthorize(GamePlayer? caller, GamePlayer target, string permission, string verb,
-        Action<string> reply, out ulong actorSteamId, out ulong targetSteamId)
+        Action<string> reply, out ulong actorSteamId)
     {
-        targetSteamId = 0;
         if (!TryGetActor(caller, permission, reply, out actorSteamId))
         {
             return false;
@@ -230,7 +240,21 @@ public sealed class PlayerModerationService
             return false;
         }
 
-        targetSteamId = PlayerUtils.ResolveSteamId(target);
+        return CanTarget(caller, actorSteamId, PlayerUtils.ResolveSteamId(target), Describe(target), verb, reply);
+    }
+
+    private bool TryAuthorize(GamePlayer? caller, ulong targetSteamId, string targetName, string permission, string verb,
+        Action<string> reply, out ulong actorSteamId) =>
+        TryGetActor(caller, permission, reply, out actorSteamId) &&
+        CanTarget(caller, actorSteamId, targetSteamId, targetName, verb, reply);
+
+    /// <summary>
+    /// Whether the caller may target the player: anyone but themselves, and only players whose immunity is not higher;
+    /// the server console may target anyone.
+    /// </summary>
+    private bool CanTarget(GamePlayer? caller, ulong actorSteamId, ulong targetSteamId, string targetName, string verb,
+        Action<string> reply)
+    {
         if (caller == null)
         {
             return true;
@@ -244,7 +268,7 @@ public sealed class PlayerModerationService
 
         if (!_game.CanTarget(actorSteamId, targetSteamId))
         {
-            reply($"{Prefix}{LightRed}You cannot {verb} {Gold}{target.Name}{LightRed}: their immunity is higher than yours.");
+            reply($"{Prefix}{LightRed}You cannot {verb} {Gold}{targetName}{LightRed}: their immunity is higher than yours.");
             return false;
         }
 
@@ -279,6 +303,18 @@ public sealed class PlayerModerationService
         actorSteamId = authorized;
         return true;
     }
+
+    /// <summary>
+    /// Names a player in replies as "Nickname (SteamID64)", so that admins can tell players apart and target them
+    /// by SteamID64; only the SteamID64 when the nickname is unknown, as for a player who is not on the server.
+    /// </summary>
+    public static string Describe(string? nickname, ulong steamId) =>
+        nickname == null
+            ? steamId.ToString(CultureInfo.InvariantCulture)
+            : string.Create(CultureInfo.InvariantCulture, $"{nickname} ({steamId})");
+
+    /// <inheritdoc cref="Describe(string, ulong)"/>
+    public static string Describe(GamePlayer player) => Describe(player.Name, PlayerUtils.ResolveSteamId(player));
 
     private static ulong? ToCallerId(GamePlayer? caller, ulong actorSteamId) => caller == null ? null : actorSteamId;
 

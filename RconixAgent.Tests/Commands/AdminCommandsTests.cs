@@ -1,3 +1,4 @@
+using System.Globalization;
 using CounterStrikeSharp.API.Modules.Utils;
 using CounterStrikeSharp.API.ValveConstants.Protobuf;
 using Microsoft.Extensions.Logging.Testing;
@@ -21,6 +22,7 @@ public sealed class AdminCommandsTests : IDisposable
     private const ulong TargetSteamId = 76561198000003002;
     private const ulong OtherSteamId = 76561198000003003;
     private const ulong ShortNameSteamId = 76561198000003004;
+    private const ulong AbsentSteamId = 76561198000003099;
 
     private readonly GameThread _gameThread = new();
     private readonly IGameServer _game;
@@ -69,7 +71,7 @@ public sealed class AdminCommandsTests : IDisposable
         Assert.Equal(TargetSteamId, request.SteamId);
         Assert.Equal("TargetPlayer", request.Nickname);
         _game.Received(1).KickPlayer(4, NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED);
-        await WaitForChatAsync(1, "Kicked TargetPlayer.");
+        await WaitForChatAsync(1, $"Kicked TargetPlayer ({TargetSteamId}).");
     }
 
     [Fact]
@@ -81,7 +83,7 @@ public sealed class AdminCommandsTests : IDisposable
         await _commands.OnKick(Command(Admin, "TargetPlayer"));
 
         _game.DidNotReceiveWithAnyArgs().KickPlayer(default, default);
-        await WaitForChatAsync(1, "Could not kick TargetPlayer: Rconix refused the kick.");
+        await WaitForChatAsync(1, $"Could not kick TargetPlayer ({TargetSteamId}): Rconix refused the kick.");
     }
 
     [Fact]
@@ -93,7 +95,7 @@ public sealed class AdminCommandsTests : IDisposable
         await _commands.OnKick(Command(Admin, "TargetPlayer"));
 
         _game.DidNotReceiveWithAnyArgs().KickPlayer(default, default);
-        await WaitForChatAsync(1, "Could not kick TargetPlayer: Rconix sent an invalid response.");
+        await WaitForChatAsync(1, $"Could not kick TargetPlayer ({TargetSteamId}): Rconix sent an invalid response.");
     }
 
     [Fact]
@@ -105,7 +107,7 @@ public sealed class AdminCommandsTests : IDisposable
         await _commands.OnBan(Command(Admin, "TargetPlayer 1h"));
 
         _game.DidNotReceiveWithAnyArgs().KickPlayer(default, default);
-        await WaitForChatAsync(1, "Could not ban TargetPlayer: Rconix sent an invalid response.");
+        await WaitForChatAsync(1, $"Could not ban TargetPlayer ({TargetSteamId}): Rconix sent an invalid response.");
     }
 
     [Fact]
@@ -146,7 +148,7 @@ public sealed class AdminCommandsTests : IDisposable
         _game.Received(1).KickPlayer(4, NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED);
         await TestExtensions.WaitUntilAsync(() =>
             _game.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IGameServer.PrintToServerConsole)));
-        _game.Received(1).PrintToServerConsole(Arg.Is<string>(m => Plain(m) == "[Rconix] Kicked TargetPlayer."));
+        _game.Received(1).PrintToServerConsole(Arg.Is<string>(m => Plain(m) == $"[Rconix] Kicked TargetPlayer ({TargetSteamId})."));
     }
 
     [Fact]
@@ -159,7 +161,7 @@ public sealed class AdminCommandsTests : IDisposable
         await _commands.OnKick(Command(Admin, "TargetPlayer"));
 
         _game.DidNotReceiveWithAnyArgs().KickPlayer(default, default);
-        await WaitForChatAsync(1, "TargetPlayer left the server before they could be kicked.");
+        await WaitForChatAsync(1, $"TargetPlayer ({TargetSteamId}) left the server before they could be kicked.");
     }
 
     [Fact]
@@ -178,7 +180,7 @@ public sealed class AdminCommandsTests : IDisposable
         Assert.Equal(30 * 3600, request.DurationSeconds);
         Assert.Equal("Wall hacking", request.Reason);
         _game.Received(1).KickPlayer(4, NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKBANADDED);
-        await WaitForChatAsync(1, "Banned TargetPlayer for 1d 6h.");
+        await WaitForChatAsync(1, $"Banned TargetPlayer ({TargetSteamId}) for 1d 6h.");
     }
 
     [Fact]
@@ -192,7 +194,7 @@ public sealed class AdminCommandsTests : IDisposable
         AdminBanPlayerRequest request = Assert.IsType<AdminBanPlayerRequest>(Assert.Single(_requests.Sent).Payload);
         Assert.Equal(0, request.DurationSeconds);
         Assert.Null(request.Reason);
-        await WaitForChatAsync(1, "Banned TargetPlayer permanently.");
+        await WaitForChatAsync(1, $"Banned TargetPlayer ({TargetSteamId}) permanently.");
     }
 
     [Theory]
@@ -209,7 +211,7 @@ public sealed class AdminCommandsTests : IDisposable
         await _commands.OnBan(Command(Admin, "TargetPlayer 1h"));
 
         _game.DidNotReceiveWithAnyArgs().KickPlayer(default, default);
-        await WaitForChatAsync(1, "Could not ban TargetPlayer: " + message);
+        await WaitForChatAsync(1, $"Could not ban TargetPlayer ({TargetSteamId}): " + message);
     }
 
     [Fact]
@@ -342,7 +344,7 @@ public sealed class AdminCommandsTests : IDisposable
         _ = _commands.OnKick(Command(Admin, "TargetPlayer"));
 
         Assert.Empty(_requests.Sent);
-        Assert.Contains(_replies, r => r.Contains("their immunity is higher than yours", StringComparison.Ordinal));
+        Assert.Contains(_replies, r => r.Contains($"You cannot kick TargetPlayer ({TargetSteamId}): their immunity is higher than yours", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -364,7 +366,7 @@ public sealed class AdminCommandsTests : IDisposable
         _ = _commands.OnKick(Command(Admin, "player"));
 
         Assert.Empty(_requests.Sent);
-        Assert.Contains(_replies, r => r.Contains("Several players match \"player\": AdminPlayer, TargetPlayer, Target Player Two",
+        Assert.Contains(_replies, r => r.Contains($"Several players match \"player\": AdminPlayer ({AdminSteamId}), TargetPlayer ({TargetSteamId}), Target Player Two ({OtherSteamId})",
             StringComparison.Ordinal));
     }
 
@@ -470,6 +472,149 @@ public sealed class AdminCommandsTests : IDisposable
         await _commands.OnBan(Command(Admin, $"{ShortNameSteamId} permanent"));
 
         Assert.Equal(ShortNameSteamId, Assert.IsType<AdminBanPlayerRequest>(Assert.Single(_requests.Sent).Payload).SteamId);
+    }
+
+    [Fact]
+    public async Task SteamIdOfNoPlayerFallsBackToTheNickname()
+    {
+        AddPlayers();
+        _players.Add(TestGameServer.Player(slot: 9, steamId: ShortNameSteamId) with { Name = AbsentSteamId.ToString(CultureInfo.InvariantCulture) });
+        _requests.Respond(new AdminKickPlayerResponse { Success = true });
+
+        await _commands.OnKick(Command(Admin, AbsentSteamId.ToString(CultureInfo.InvariantCulture)));
+
+        Assert.Equal(ShortNameSteamId, Assert.IsType<AdminKickPlayerRequest>(Assert.Single(_requests.Sent).Payload).SteamId);
+    }
+
+    [Fact]
+    public void KickBySteamIdOfAPlayerWhoIsNotOnTheServerIsRejected()
+    {
+        AddPlayers();
+
+        _ = _commands.OnKick(Command(Admin, AbsentSteamId.ToString(CultureInfo.InvariantCulture)));
+
+        Assert.Empty(_requests.Sent);
+        Assert.Contains($"[Rconix] No player matches \"{AbsentSteamId}\".", _replies);
+    }
+
+    [Fact]
+    public async Task PlayerWhoIsNotOnTheServerIsBannedByTheirSteamId()
+    {
+        AddPlayers();
+        _requests.Respond(new AdminBanPlayerResponse { Success = true });
+
+        await _commands.OnBan(Command(Admin, $"{AbsentSteamId} 1d Ban evasion"));
+
+        AdminBanPlayerRequest request = Assert.IsType<AdminBanPlayerRequest>(Assert.Single(_requests.Sent).Payload);
+        Assert.Equal(AdminSteamId, request.ActorSteamId);
+        Assert.Equal("AdminPlayer", request.ActorNickname);
+        Assert.Equal(AbsentSteamId, request.SteamId);
+        Assert.Null(request.Nickname);
+        Assert.Equal(86400, request.DurationSeconds);
+        Assert.Equal("Ban evasion", request.Reason);
+        _game.DidNotReceiveWithAnyArgs().KickPlayer(default, default);
+        await WaitForChatAsync(1, $"Banned {AbsentSteamId} for 1d.");
+        Assert.DoesNotContain(_game.ReceivedCalls(), call =>
+            call.GetMethodInfo().Name == nameof(IGameServer.PrintToChat) &&
+            Plain((string)call.GetArguments()[1]!).Contains("already left", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AbsentPlayerWhoJoinedBeforeTheBanWasApprovedIsKicked()
+    {
+        AddPlayers();
+        _requests.Respond(new AdminBanPlayerResponse { Success = true }, beforeResponding: () =>
+            _players.Add(TestGameServer.Player(slot: 9, steamId: AbsentSteamId) with { Name = "Returning" }));
+
+        await _commands.OnBan(Command(null, $"{AbsentSteamId} permanent"));
+
+        Assert.Equal(0UL, Assert.IsType<AdminBanPlayerRequest>(Assert.Single(_requests.Sent).Payload).ActorSteamId);
+        _game.Received(1).KickPlayer(9, NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKBANADDED);
+    }
+
+    [Fact]
+    public void AbsentPlayerWithHigherImmunityCannotBeBanned()
+    {
+        AddPlayers();
+        _game.CanTarget(AdminSteamId, AbsentSteamId).Returns(false);
+
+        _ = _commands.OnBan(Command(Admin, $"{AbsentSteamId} 1d"));
+
+        Assert.Empty(_requests.Sent);
+        Assert.Contains($"[Rconix] You cannot ban {AbsentSteamId}: their immunity is higher than yours.", _replies);
+    }
+
+    [Fact]
+    public void AbsentPlayerCannotBeBannedWithoutThePermission()
+    {
+        AddPlayers();
+        _game.HasPermission(AdminSteamId, PlayerModerationService.BanPermission).Returns(false);
+
+        _ = _commands.OnBan(Command(Admin, $"{AbsentSteamId} 1d"));
+
+        Assert.Empty(_requests.Sent);
+        Assert.Contains("[Rconix] You do not have permission to use this command.", _replies);
+    }
+
+    [Theory]
+    [InlineData("12345678901234567")]
+    [InlineData("76561197960265728")]
+    [InlineData("7656119800000300")]
+    public void NumberThatIsNoSteamIdIsNotBanned(string query)
+    {
+        AddPlayers();
+
+        _ = _commands.OnBan(Command(Admin, $"{query} 1d"));
+
+        Assert.Empty(_requests.Sent);
+        Assert.Contains($"[Rconix] No player matches \"{query}\".", _replies);
+    }
+
+    [Fact]
+    public void BanWithAnUnterminatedQuoteTakesTheRestAsTheTargetAndShowsTheUsage()
+    {
+        AddPlayers();
+
+        _ = _commands.OnBan(Command(Admin, "\"Target Player Two 1d"));
+
+        Assert.Empty(_requests.Sent);
+        Assert.Contains(_replies, r => r.StartsWith("[Rconix] Usage: css_ban", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("\"Target Player Two 1d", "Target Player Two 1d", "")]
+    [InlineData("  \"Bob\"  1d  Spam  ", "Bob", "  1d  Spam  ")]
+    [InlineData("Bob 1d", "Bob", " 1d")]
+    [InlineData("\"\" 1d", "", " 1d")]
+    public void TokensAreTakenOffTheText(string text, string token, string rest)
+    {
+        Assert.Equal(token, AdminCommands.NextToken(ref text));
+        Assert.Equal(rest, text);
+    }
+
+    [Fact]
+    public void NoTokenIsLeftInBlankText()
+    {
+        string text = "   ";
+
+        Assert.Null(AdminCommands.NextToken(ref text));
+        Assert.Equal("", text);
+    }
+
+    [Theory]
+    [InlineData("76561197960265729", true)]
+    [InlineData("76561198000003099", true)]
+    [InlineData("76561202255233023", true)]
+    [InlineData("76561202255233024", false)]
+    [InlineData("76561197960265728", false)]
+    [InlineData("12345678901234567", false)]
+    [InlineData("7656119800000309", false)]
+    [InlineData("765611980000030990", false)]
+    [InlineData("+7656119800000309", false)]
+    [InlineData("TargetPlayer", false)]
+    public void SteamIdsAreRecognized(string text, bool isSteamId)
+    {
+        Assert.Equal(isSteamId, AdminCommands.TryParseSteamId(text, out _));
     }
 
     [Theory]

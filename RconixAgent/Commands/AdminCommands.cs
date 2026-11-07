@@ -38,6 +38,11 @@ public sealed class AdminCommands
     private const string PermanentDuration = "permanent";
     private const long SecondsPerMonth = 30 * 86400;
 
+    /// <summary>
+    /// The SteamID64 that individual Steam accounts are numbered from, by their 32-bit account ID.
+    /// </summary>
+    private const ulong IndividualAccountBase = 76561197960265728;
+
     private readonly IGameServer _game;
     private readonly PlayerModerationService _moderation;
 
@@ -69,7 +74,7 @@ public sealed class AdminCommands
             return Task.CompletedTask;
         }
 
-        GamePlayer? target = FindTarget(query, command.Reply);
+        GamePlayer? target = FindTarget(query, command.Reply, out _);
         return target == null ? Task.CompletedTask : _moderation.Kick(command.Caller, target, command.Reply);
     }
 
@@ -103,20 +108,32 @@ public sealed class AdminCommands
             return Task.CompletedTask;
         }
 
-        GamePlayer? target = FindTarget(query, command.Reply);
-        return target == null ? Task.CompletedTask : _moderation.Ban(command.Caller, target, durationSeconds, reason, command.Reply);
+        // A player who is not on the server can still be banned by their SteamID64
+        GamePlayer? target = FindTarget(query, command.Reply, out ulong absentSteamId, allowAbsentSteamId: true);
+        if (target != null)
+        {
+            return _moderation.Ban(command.Caller, target, durationSeconds, reason, command.Reply);
+        }
+        return absentSteamId != 0
+            ? _moderation.BanAbsent(command.Caller, absentSteamId, durationSeconds, reason, command.Reply)
+            : Task.CompletedTask;
     }
 
     /// <summary>
     /// Finds the one human player matching the query: by SteamID64, then by exact nickname, then by part of the
     /// nickname (at least <see cref="MinPartialNicknameLength"/> characters), ignoring case. Tells the caller when no
-    /// player, or more than one, matches.
+    /// player, or more than one, matches, unless the query is a SteamID64 that may name a player who is absent.
     /// </summary>
-    private GamePlayer? FindTarget(string query, Action<string> reply)
+    /// <param name="absentSteamId">The SteamID64 the query names when it matches no player, if
+    /// <paramref name="allowAbsentSteamId"/>; otherwise 0, and the caller has been told.</param>
+    private GamePlayer? FindTarget(string query, Action<string> reply, out ulong absentSteamId,
+        bool allowAbsentSteamId = false)
     {
+        absentSteamId = 0;
         List<GamePlayer> players = _game.GetPlayers().Where(player => !player.IsBot).ToList();
 
-        if (query.Length == 17 && ulong.TryParse(query, NumberStyles.None, CultureInfo.InvariantCulture, out ulong steamId))
+        bool isSteamId = TryParseSteamId(query, out ulong steamId);
+        if (isSteamId)
         {
             GamePlayer? bySteamId = players.Find(player => PlayerUtils.ResolveSteamId(player) == steamId);
             if (bySteamId != null)
@@ -143,6 +160,13 @@ public sealed class AdminCommands
                 .ToList();
         }
 
+        // A SteamID64 that matches no player, not even by nickname, names a player who is not on the server
+        if (matches.Count == 0 && allowAbsentSteamId && isSteamId)
+        {
+            absentSteamId = steamId;
+            return null;
+        }
+
         switch (matches.Count)
         {
             case 1:
@@ -151,10 +175,21 @@ public sealed class AdminCommands
                 reply($"{Prefix}{LightRed}No player matches \"{Gold}{query}{LightRed}\".");
                 return null;
             default:
-                string names = string.Join($"{LightRed}, ", matches.Select(player => $"{Gold}{player.Name}"));
+                string names = string.Join($"{LightRed}, ", matches.Select(player => $"{Gold}{Describe(player)}"));
                 reply($"{Prefix}{LightRed}Several players match \"{Gold}{query}{LightRed}\": {names}{LightRed}. Use a longer nickname or a Steam ID.");
                 return null;
         }
+    }
+
+    /// <summary>
+    /// Parses the SteamID64 of an individual Steam account: 17 digits, above the base of individual accounts.
+    /// </summary>
+    internal static bool TryParseSteamId(string text, out ulong steamId)
+    {
+        return ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out steamId) &&
+               text.Length == 17 &&
+               steamId > IndividualAccountBase &&
+               steamId - IndividualAccountBase <= uint.MaxValue;
     }
 
     /// <summary>

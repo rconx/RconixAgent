@@ -298,6 +298,16 @@ public sealed class PayloadContractTests
     }
 
     [Fact]
+    public void AdminBanPlayerRequestOfAPlayerWhoIsNotOnTheServerSendsANullNickname()
+    {
+        AdminBanPlayerRequest request = new() { ActorSteamId = 76561198000000002, SteamId = 76561198000000001, DurationSeconds = 3600 };
+
+        AssertJson(
+            """{"actor_steam_id":76561198000000002,"steam_id":76561198000000001,"nickname":null,"duration_seconds":3600}""",
+            MessageType.AdminBanPlayer, request);
+    }
+
+    [Fact]
     public void AdminBanPlayerResponsesAreRead()
     {
         AdminBanPlayerResponse? banned = Read<AdminBanPlayerResponse>("""{"success":true,"error":null,"expires_at":1792300000000}""");
