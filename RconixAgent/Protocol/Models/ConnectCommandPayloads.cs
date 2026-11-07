@@ -26,6 +26,12 @@ public sealed class ConnectPayload
     [JsonPropertyName("map")]
     public string? Map { get; set; }
 
+    /// <summary>
+    /// The maps the server has downloaded from the workshop; the current map is among them if it is a workshop map.
+    /// </summary>
+    [JsonPropertyName("workshop_maps")]
+    public IReadOnlyList<WorkshopMapInfo> WorkshopMaps { get; set; } = [];
+
     [JsonPropertyName("hostname")]
     public string? Hostname { get; set; }
 

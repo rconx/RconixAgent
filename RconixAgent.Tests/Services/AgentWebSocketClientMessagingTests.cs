@@ -337,6 +337,8 @@ public sealed class AgentWebSocketClientMessagingTests : IDisposable
     private sealed class FailingPayload
     {
         [JsonPropertyName("value")]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static",
+            Justification = "The serializer reads only instance properties")]
         public string Value => throw new InvalidOperationException("Serialization failure");
     }
 
