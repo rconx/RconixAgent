@@ -81,13 +81,19 @@ public sealed class AgentConfigTests
     [InlineData("ADMIN", 75)]
     [InlineData("MODERATOR", 50)]
     [InlineData("VIEWER", 25)]
-    public void EveryDefaultRoleHasImmunityAndOnlyTheOwnerHasAFlag(string role, uint immunity)
+    public void EveryDefaultRoleHasImmunityAndStaffRolesCanKickAndBan(string role, uint immunity)
     {
         RolePermissions? permissions = new AgentConfig().GetRolePermissions(role);
 
         Assert.NotNull(permissions);
         Assert.Equal(immunity, permissions.Immunity);
-        Assert.Equal(role == "OWNER" ? ["@css/root"] : [], permissions.Flags);
+        string[] expectedFlags = role switch
+        {
+            "OWNER" => ["@css/root", "@css/kick", "@css/ban"],
+            "ADMIN" or "MODERATOR" => ["@css/kick", "@css/ban"],
+            _ => []
+        };
+        Assert.Equal(expectedFlags, permissions.Flags);
         Assert.Empty(permissions.Groups);
     }
 
@@ -120,7 +126,7 @@ public sealed class AgentConfigTests
         Assert.Equal(["@css/chat"], streamer.Flags);
         Assert.Equal(0U, streamer.Immunity);
 
-        Assert.Equal(["@css/root"], config.GetRolePermissions("OWNER")!.Flags);
+        Assert.Equal(["@css/root", "@css/kick", "@css/ban"], config.GetRolePermissions("OWNER")!.Flags);
         Assert.Equal(75U, config.GetRolePermissions("ADMIN")!.Immunity);
     }
 

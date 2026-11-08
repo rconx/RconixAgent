@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using RconixAgent.Commands;
 using RconixAgent.Config;
 using RconixAgent.Game;
 using RconixAgent.Handlers;
@@ -62,6 +63,9 @@ public sealed class Agent : IDisposable
 
         // Hook Player Connect, Disconnect & Chat Events; disconnecting players lose the role granted to them
         new PlayerEventHandler(_game, statsCollector, _wsClient, _roleManager, _logger).Register();
+
+        // Register the admin kick and ban commands; the agent server approves each kick and ban before it is applied
+        new AdminCommands(_game, new PlayerModerationService(_game, _wsClient, _logger)).Register();
 
         // Hook Round Start Events
         new RoundEventHandler(_game, _wsClient).Register();

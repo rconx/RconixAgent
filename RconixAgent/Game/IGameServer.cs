@@ -85,6 +85,33 @@ public interface IGameServer
     void KickPlayer(int slot, NetworkDisconnectionReason reason);
 
     /// <summary>
+    /// Registers a console command; a command named css_&lt;name&gt; is also issued by typing !&lt;name&gt; or
+    /// /&lt;name&gt; in chat. The handler runs on the main game thread. Its replies may contain chat colors, which are
+    /// removed when the command was issued from a console.
+    /// </summary>
+    void RegisterCommand(string name, string description, Action<GameCommand> handler);
+
+    /// <summary>
+    /// Whether the player has the admin permission flag, directly, through a group or through @css/root.
+    /// </summary>
+    bool HasPermission(ulong steamId, string flag);
+
+    /// <summary>
+    /// Whether the caller's immunity allows them to target the player.
+    /// </summary>
+    bool CanTarget(ulong callerSteamId, ulong targetSteamId);
+
+    /// <summary>
+    /// Prints a message, which may contain chat colors, to the player's chat.
+    /// </summary>
+    void PrintToChat(int slot, string message);
+
+    /// <summary>
+    /// Prints a message to the server console, without the chat colors it may contain.
+    /// </summary>
+    void PrintToServerConsole(string message);
+
+    /// <summary>
     /// Runs a server console command. The command is run as is, so callers must not pass untrusted text unchecked.
     /// </summary>
     void ExecuteCommand(string command);

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using RconixAgent.Protocol;
 
@@ -22,6 +23,8 @@ internal sealed class AgentConnection : IAgentConnection, IDisposable
     private int _registrationState;
     // ID of the one CONNECT message sent on this connection; only a response to it is accepted
     private int _connectMessageId = NoConnectMessage;
+    // Agent-initiated requests sent on this connection that await a response, by message ID
+    private readonly ConcurrentDictionary<short, TaskCompletionSource<AgentMessage>> _pendingRequests = new();
 
     public AgentConnection(AgentWebSocketClient client, ClientWebSocket socket, CancellationToken lifetimeToken)
     {
@@ -88,6 +91,60 @@ internal sealed class AgentConnection : IAgentConnection, IDisposable
     /// </summary>
     public Task SendAsync<T>(MessageType type, T payload, CancellationToken cancellationToken = default) =>
         _client.Enqueue(this, type, () => AgentMessage.CreateJson(_client.NextMessageId(), type, payload), cancellationToken);
+
+    /// <summary>
+    /// Sends an agent-initiated request on this connection and waits for the server's response, which keeps the
+    /// request's message ID; its type is not checked.
+    /// </summary>
+    /// <exception cref="AgentNotConnectedException">The request could not be sent, or the connection was lost before
+    /// the response arrived.</exception>
+    /// <exception cref="TimeoutException">No response arrived within the timeout, counted once the request was sent.</exception>
+    public async Task<AgentMessage> RequestAsync<T>(MessageType type, T payload, TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+    {
+        TaskCompletionSource<AgentMessage> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        short? messageId = null;
+        try
+        {
+            await _client.Enqueue(this, type, () =>
+            {
+                AgentMessage message = AgentMessage.CreateJson(_client.NextMessageId(), type, payload);
+                // Recorded before the message is written, so its response cannot arrive first
+                _pendingRequests[message.MessageId] = pending;
+                messageId = message.MessageId;
+                return message;
+            }, cancellationToken).ConfigureAwait(false);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (messageId == null)
+            {
+                throw new AgentNotConnectedException($"The {type} request was not sent: the agent is not connected");
+            }
+
+            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(Token, cancellationToken);
+            return await pending.Task.WaitAsync(timeout, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new AgentNotConnectedException($"The connection was lost before the {type} request was answered", ex);
+        }
+        finally
+        {
+            if (messageId is short id)
+            {
+                _pendingRequests.TryRemove(new KeyValuePair<short, TaskCompletionSource<AgentMessage>>(id, pending));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Completes the pending request sent on this connection with the message ID of the response. The response's type
+    /// is left to the request's caller to check, as it may differ from the request's.
+    /// </summary>
+    /// <returns>False if no request with that message ID is awaiting a response, e.g. as it has timed out.</returns>
+    public bool TryCompleteRequest(AgentMessage response) =>
+        _pendingRequests.TryRemove(response.MessageId, out TaskCompletionSource<AgentMessage>? pending) &&
+        pending.TrySetResult(response);
 
     /// <summary>
     /// Ends the connection: cancels its work and aborts the socket, which makes the receiving loop return, so that

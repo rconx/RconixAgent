@@ -19,7 +19,7 @@ namespace RconixAgent.Services;
 /// Each connection is an <see cref="AgentConnection"/>; the work started for it ends with it, so that nothing it
 /// queued or requested is sent on a later connection.
 /// </summary>
-public sealed class AgentWebSocketClient : IDisposable
+public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
 {
     /// <summary>
     /// The largest server message accepted; a larger one closes the connection.
@@ -101,9 +101,10 @@ public sealed class AgentWebSocketClient : IDisposable
     }
 
     /// <summary>
-    /// Starts connecting to the agent server in the background. Server messages other than CONNECT responses are
+    /// Starts connecting to the agent server in the background. Server-initiated messages, which have negative IDs, are
     /// passed to the given handler on the receiving thread, together with the connection they were received on, and
-    /// only once that connection is registered.
+    /// only once that connection is registered; responses to the agent's requests, which have positive IDs, complete
+    /// those requests instead.
     /// </summary>
     public void Start(Action<IAgentConnection, AgentMessage> messageHandler)
     {
@@ -371,6 +372,13 @@ public sealed class AgentWebSocketClient : IDisposable
     public Task SendAsync(AgentMessage message, CancellationToken cancellationToken = default) =>
         _connection?.SendAsync(message, cancellationToken) ?? Task.CompletedTask;
 
+    /// <inheritdoc />
+    public Task<AgentMessage> RequestAsync<T>(MessageType type, T payload, TimeSpan timeout,
+        CancellationToken cancellationToken = default) =>
+        RegisteredConnection?.RequestAsync(type, payload, timeout, cancellationToken) ??
+        Task.FromException<AgentMessage>(
+            new AgentNotConnectedException($"The {type} request was not sent: the agent is not connected"));
+
     /// <summary>
     /// Fire-and-forget variant of <see cref="SendAsync{T}(MessageType, T, CancellationToken)"/>.
     /// Send failures are logged, not thrown.
@@ -509,6 +517,16 @@ public sealed class AgentWebSocketClient : IDisposable
                 {
                     _logger.LogWarning("Ignoring message ID {Id}, Type {Type} ({TypeCode}) received before the agent was registered",
                         agentMessage.MessageId, agentMessage.Type, agentMessage.TypeCode);
+                }
+                else if (agentMessage.MessageId > 0)
+                {
+                    // The agent numbers its messages with positive IDs and the server with negative ones, so this
+                    // answers a request of the agent
+                    if (!connection.TryCompleteRequest(agentMessage))
+                    {
+                        _logger.LogWarning("Ignoring response ID {Id}, Type {Type} ({TypeCode}), which answers no pending request; it may have timed out",
+                            agentMessage.MessageId, agentMessage.Type, agentMessage.TypeCode);
+                    }
                 }
                 else
                 {

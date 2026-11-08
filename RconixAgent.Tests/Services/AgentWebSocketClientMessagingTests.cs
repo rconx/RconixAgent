@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json.Serialization;
@@ -337,8 +338,8 @@ public sealed class AgentWebSocketClientMessagingTests : IDisposable
     private sealed class FailingPayload
     {
         [JsonPropertyName("value")]
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static",
-            Justification = "The serializer reads only instance properties")]
+        [SuppressMessage("Performance", "CA1822:Mark members as static",
+            Justification = "The serializer reads only instance properties, which is what makes the serialization fail")]
         public string Value => throw new InvalidOperationException("Serialization failure");
     }
 

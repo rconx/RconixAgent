@@ -14,9 +14,9 @@ public class AgentConfig : BasePluginConfig
 
     private static readonly Dictionary<string, RolePermissions> DefaultRoles = new(StringComparer.Ordinal)
     {
-        ["OWNER"] = new RolePermissions { Flags = ["@css/root"], Immunity = 100 },
-        ["ADMIN"] = new RolePermissions { Immunity = 75 },
-        ["MODERATOR"] = new RolePermissions { Immunity = 50 },
+        ["OWNER"] = new RolePermissions { Flags = ["@css/root", "@css/kick", "@css/ban"], Immunity = 100 },
+        ["ADMIN"] = new RolePermissions { Flags = ["@css/kick", "@css/ban"], Immunity = 75 },
+        ["MODERATOR"] = new RolePermissions { Flags = ["@css/kick", "@css/ban"], Immunity = 50 },
         ["VIEWER"] = new RolePermissions { Immunity = 25 }
     };
 
