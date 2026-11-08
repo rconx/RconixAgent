@@ -47,6 +47,16 @@ public interface IGameServer
 
     event EventHandler? RoundStarted;
 
+    /// <summary>
+    /// Raised when the server is about to shut down or restart.
+    /// </summary>
+    event EventHandler<ServerShuttingDownEventArgs>? ShuttingDown;
+
+    /// <summary>
+    /// Raised before the server shuts down after a fatal error, i.e. crashes.
+    /// </summary>
+    event EventHandler? FatalShutdownStarted;
+
 
     string CounterStrikeSharpVersion { get; }
 

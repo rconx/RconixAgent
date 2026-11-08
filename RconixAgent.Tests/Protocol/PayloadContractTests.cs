@@ -323,6 +323,13 @@ public sealed class PayloadContractTests
         Assert.Null(refused.ExpiresAt);
     }
 
+    [Fact]
+    public void DisconnectPayloadCarriesTheReason()
+    {
+        AssertJson("""{"reason":"PLUGIN_RELOADED"}""", MessageType.Disconnect,
+            new DisconnectPayload { Reason = DisconnectReason.PluginReloaded });
+    }
+
     private static void AssertJson<T>(string expected, MessageType type, T payload) =>
         Assert.Equal(expected, AgentMessage.CreateJson(1, type, payload).GetPayloadAsString());
 
