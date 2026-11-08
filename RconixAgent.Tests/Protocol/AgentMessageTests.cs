@@ -139,10 +139,11 @@ public sealed class AgentMessageTests
     [InlineData(MessageType.AdminKickPlayer, 16)]
     [InlineData(MessageType.AdminBanPlayer, 17)]
     [InlineData(MessageType.ChangeMap, 18)]
+    [InlineData(MessageType.Disconnect, 19)]
     public void MessageTypeCodesMatchTheProtocol(MessageType type, byte typeCode)
     {
         Assert.Equal(typeCode, (byte)type);
-        Assert.Equal(12, Enum.GetValues<MessageType>().Length);
+        Assert.Equal(13, Enum.GetValues<MessageType>().Length);
     }
 
     private static AgentMessage Message(string payload) => new(-1, MessageType.KickPlayer, Encoding.UTF8.GetBytes(payload));
