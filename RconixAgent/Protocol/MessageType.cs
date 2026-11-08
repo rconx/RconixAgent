@@ -17,5 +17,6 @@ public enum MessageType : byte
     SetRconPassword = 15,
     AdminKickPlayer = 16,
     AdminBanPlayer = 17,
-    ChangeMap = 18
+    ChangeMap = 18,
+    Disconnect = 19
 }

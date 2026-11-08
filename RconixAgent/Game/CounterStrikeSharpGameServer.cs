@@ -28,6 +28,8 @@ public sealed class CounterStrikeSharpGameServer : IGameServer
     public event EventHandler<PlayerDisconnectedEventArgs>? PlayerDisconnected;
     public event EventHandler<PlayerChatEventArgs>? PlayerChatted;
     public event EventHandler? RoundStarted;
+    public event EventHandler<ServerShuttingDownEventArgs>? ShuttingDown;
+    public event EventHandler? FatalShutdownStarted;
 
     private readonly BasePlugin _plugin;
 
@@ -42,6 +44,7 @@ public sealed class CounterStrikeSharpGameServer : IGameServer
         plugin.RegisterListener<Listeners.OnServerPostEntityThink>(() => EntityThinkEnded?.Invoke(this, new TickEventArgs(Stopwatch.GetTimestamp())));
         plugin.RegisterListener<Listeners.OnServerHibernationUpdate>(isHibernating => HibernationChanged?.Invoke(this, new HibernationChangedEventArgs(isHibernating)));
         plugin.RegisterListener<Listeners.OnMapStart>(mapName => MapStarted?.Invoke(this, new MapStartedEventArgs(mapName)));
+        plugin.RegisterListener<Listeners.OnServerPreFatalShutdown>(() => FatalShutdownStarted?.Invoke(this, EventArgs.Empty));
 
         plugin.RegisterEventHandler<EventPlayerConnectFull>((@event, _) =>
         {
@@ -67,6 +70,11 @@ public sealed class CounterStrikeSharpGameServer : IGameServer
         plugin.RegisterEventHandler<EventRoundStart>((_, _) =>
         {
             RoundStarted?.Invoke(this, EventArgs.Empty);
+            return HookResult.Continue;
+        });
+        plugin.RegisterEventHandler<EventServerPreShutdown>((@event, _) =>
+        {
+            ShuttingDown?.Invoke(this, new ServerShuttingDownEventArgs(@event.Reason));
             return HookResult.Continue;
         });
     }

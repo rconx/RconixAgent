@@ -155,6 +155,33 @@ public sealed class AgentTests : IDisposable
         _logger.AssertLogged(LogLevel.Information, "RconixAgent unloaded.");
     }
 
+    [Theory]
+    [InlineData("restart", DisconnectReason.Restart)]
+    [InlineData("quit", DisconnectReason.Shutdown)]
+    [InlineData(null, DisconnectReason.Shutdown)]
+    public async Task ServerShutdownIsReportedBeforeTheConnectionIsLost(string? engineReason, string reason)
+    {
+        using ServerConnection connection = await StartRegisteredAsync();
+
+        _game.ShuttingDown += Raise.EventWith(new ServerShuttingDownEventArgs(engineReason));
+
+        AgentMessage disconnect = await connection.ReceiveAsync(MessageType.Disconnect);
+        Assert.Equal(reason, disconnect.GetPayloadAsJson<DisconnectPayload>()?.Reason);
+    }
+
+    [Fact]
+    public async Task OnlyTheFirstDisconnectReasonIsReported()
+    {
+        using ServerConnection connection = await StartRegisteredAsync();
+
+        _game.FatalShutdownStarted += Raise.Event();
+        _agent.ReportDisconnect(DisconnectReason.PluginUnloaded);
+
+        AgentMessage disconnect = await connection.ReceiveAsync(MessageType.Disconnect);
+        Assert.Equal(DisconnectReason.Crash, disconnect.GetPayloadAsJson<DisconnectPayload>()?.Reason);
+        await connection.AssertNoMessageAsync(TimeSpan.FromMilliseconds(500));
+    }
+
     [Fact]
     public void AgentThatNeverStartedCanBeStopped()
     {

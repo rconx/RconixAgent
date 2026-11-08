@@ -31,6 +31,7 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan DefaultDisconnectTimeout = TimeSpan.FromSeconds(1);
 
     private readonly AgentConfig _config;
     private readonly Func<CancellationToken, Task<ConnectPayload>> _connectPayloadProvider;
@@ -63,6 +64,11 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
     /// How long the server has to answer CONNECT before the connection is closed and reopened. Only tests change it.
     /// </summary>
     internal TimeSpan ConnectResponseTimeout { get; set; } = DefaultConnectResponseTimeout;
+
+    /// <summary>
+    /// How long <see cref="SendDisconnect"/> waits for the DISCONNECT message to be sent. Only tests change it.
+    /// </summary>
+    internal TimeSpan DisconnectTimeout { get; set; } = DefaultDisconnectTimeout;
 
     /// <summary>
     /// True once the server has accepted the CONNECT message on the current connection.
@@ -378,6 +384,26 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
         RegisteredConnection?.RequestAsync(type, payload, timeout, cancellationToken) ??
         Task.FromException<AgentMessage>(
             new AgentNotConnectedException($"The {type} request was not sent: the agent is not connected"));
+
+    /// <summary>
+    /// Tells the server why the agent is about to disconnect, with a DISCONNECT message on the registered connection.
+    /// Blocks the caller until the message has been sent, for at most <see cref="DisconnectTimeout"/>, as the process
+    /// may exit right after, e.g. when the server shuts down. Does nothing if the agent is not registered.
+    /// </summary>
+    public void SendDisconnect(string reason)
+    {
+        AgentConnection? connection = RegisteredConnection;
+        if (connection == null)
+        {
+            return;
+        }
+
+        Task sent = connection.SendAsync(MessageType.Disconnect, new DisconnectPayload { Reason = reason });
+        if (!sent.Wait(DisconnectTimeout))
+        {
+            _logger.LogWarning("The DISCONNECT message was not sent within {Timeout}", DisconnectTimeout);
+        }
+    }
 
     /// <summary>
     /// Fire-and-forget variant of <see cref="SendAsync{T}(MessageType, T, CancellationToken)"/>.

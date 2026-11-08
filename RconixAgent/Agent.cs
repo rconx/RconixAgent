@@ -4,6 +4,7 @@ using RconixAgent.Config;
 using RconixAgent.Game;
 using RconixAgent.Handlers;
 using RconixAgent.Menus;
+using RconixAgent.Protocol.Models;
 using RconixAgent.Services;
 
 namespace RconixAgent;
@@ -25,6 +26,7 @@ public sealed class Agent : IDisposable
     private PeriodicReportService? _periodicReportService;
     private PlayerRoleManager? _roleManager;
     private MenuManager? _menus;
+    private int _disconnectReported;
 
     public Agent(IGameServer game, AgentConfig config, string version, ILogger logger)
     {
@@ -78,6 +80,10 @@ public sealed class Agent : IDisposable
         // Hook Round Start Events
         new RoundEventHandler(_game, _wsClient).Register();
 
+        // Tell the server why it is about to lose the connection when the game server shuts down or crashes
+        _game.ShuttingDown += OnShuttingDown;
+        _game.FatalShutdownStarted += OnFatalShutdownStarted;
+
         // Start Periodic Reporting if configured; subscribes to connection events, so it must precede the client start
         _periodicReportService = new PeriodicReportService(_config, statsCollector, _wsClient, _game, _logger);
         _periodicReportService.Start();
@@ -88,6 +94,22 @@ public sealed class Agent : IDisposable
         _wsClient.Start(messageDispatcher.Dispatch);
 
         _logger.LogInformation("RconixAgent successfully loaded. Target Server URL: {Url}", _config.ServerUrl);
+    }
+
+    /// <summary>
+    /// Tells the server why the agent is about to disconnect, once: the first reason reported is the one the server
+    /// keeps. Waits briefly until the message is sent, as the process may exit right after.
+    /// </summary>
+    public void ReportDisconnect(string reason)
+    {
+        AgentWebSocketClient? wsClient = _wsClient;
+        if (wsClient == null || Interlocked.Exchange(ref _disconnectReported, 1) == 1)
+        {
+            return;
+        }
+
+        _logger.LogInformation("Disconnecting from the server: {Reason}", reason);
+        wsClient.SendDisconnect(reason);
     }
 
     public void Dispose()
@@ -107,6 +129,8 @@ public sealed class Agent : IDisposable
         {
             _wsClient.Disconnected -= OnDisconnected;
         }
+        _game.ShuttingDown -= OnShuttingDown;
+        _game.FatalShutdownStarted -= OnFatalShutdownStarted;
         _wsClient?.Dispose();
         _wsClient = null;
 
@@ -120,6 +144,11 @@ public sealed class Agent : IDisposable
 
         _logger.LogInformation("RconixAgent unloaded.");
     }
+
+    private void OnShuttingDown(object? sender, ServerShuttingDownEventArgs e) =>
+        ReportDisconnect(DisconnectReason.FromShutdownReason(e.Reason));
+
+    private void OnFatalShutdownStarted(object? sender, EventArgs e) => ReportDisconnect(DisconnectReason.Crash);
 
     /// <summary>
     /// Revokes every granted role once the connection is lost, as the server cannot report roles revoked meanwhile;

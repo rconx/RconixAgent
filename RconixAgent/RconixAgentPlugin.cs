@@ -1,6 +1,7 @@
 using CounterStrikeSharp.API.Core;
 using RconixAgent.Config;
 using RconixAgent.Game;
+using RconixAgent.Protocol.Models;
 
 namespace RconixAgent;
 
@@ -28,6 +29,7 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
 
     public override void Unload(bool hotReload)
     {
+        _agent?.ReportDisconnect(hotReload ? DisconnectReason.PluginReloaded : DisconnectReason.PluginUnloaded);
         _agent?.Dispose();
         _agent = null;
     }

@@ -38,3 +38,9 @@ public sealed class PlayerChatEventArgs(GamePlayer? player, string message, bool
     public string Message { get; } = message;
     public bool IsTeamOnly { get; } = isTeamOnly;
 }
+
+/// <param name="reason">The reason the engine gives for the shutdown, such as "restart" or "quit".</param>
+public sealed class ServerShuttingDownEventArgs(string? reason) : EventArgs
+{
+    public string? Reason { get; } = reason;
+}
