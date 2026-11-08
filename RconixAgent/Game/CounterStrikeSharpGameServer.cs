@@ -92,6 +92,8 @@ public sealed class CounterStrikeSharpGameServer : IGameServer
 
     public void KickPlayer(int slot, NetworkDisconnectionReason reason) => Utilities.GetPlayerFromSlot(slot)?.Disconnect(reason);
 
+    public void ExecuteCommand(string command) => Server.ExecuteCommand(command);
+
     public RoundInfo? GetCurrentRound()
     {
         try

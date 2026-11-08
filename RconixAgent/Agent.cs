@@ -54,7 +54,8 @@ public sealed class Agent : IDisposable
         _roleManager = new PlayerRoleManager(_config);
         PlayerCommandHandler playerCommandHandler = new PlayerCommandHandler(_game, _roleManager, _logger);
         RconCommandHandler rconCommandHandler = new RconCommandHandler(_config, _game, _logger);
-        MessageDispatcher messageDispatcher = new MessageDispatcher(playerCommandHandler, rconCommandHandler, _logger);
+        MapCommandHandler mapCommandHandler = new MapCommandHandler(_game, _logger);
+        MessageDispatcher messageDispatcher = new MessageDispatcher(playerCommandHandler, rconCommandHandler, mapCommandHandler, _logger);
 
         // Roles are only trusted while connected: they are revoked when the connection is lost and sent again on reconnect
         _wsClient.Disconnected += OnDisconnected;
