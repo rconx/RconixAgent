@@ -398,8 +398,9 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
             return;
         }
 
-        Task sent = connection.SendAsync(MessageType.Disconnect, new DisconnectPayload { Reason = reason });
-        if (!sent.Wait(DisconnectTimeout))
+        Task sent = connection.SendAsync(MessageType.Disconnect, new DisconnectPayload { Reason = reason },
+            CancellationToken.None);
+        if (!sent.Wait(DisconnectTimeout, CancellationToken.None))
         {
             _logger.LogWarning("The DISCONNECT message was not sent within {Timeout}", DisconnectTimeout);
         }
