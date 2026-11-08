@@ -20,6 +20,10 @@ public class AgentConfig : BasePluginConfig
         ["VIEWER"] = new RolePermissions { Immunity = 25 }
     };
 
+    private static readonly IReadOnlyList<string> DefaultBanDurations = ["30m", "1h", "1d", "1w", "1mo", "permanent"];
+
+    private static readonly IReadOnlyList<string> DefaultBanReasons = ["Cheating", "Griefing", "Toxic behavior", "Spam"];
+
     [JsonPropertyName("AuthToken")]
     public string AuthToken { get; set; } = PlaceholderAuthToken;
 
@@ -45,6 +49,20 @@ public class AgentConfig : BasePluginConfig
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyDictionary<string, RolePermissions>? RolesOverride { get; set; }
 
+    /// <summary>
+    /// The ban durations the admin menu offers, written as for css_ban, e.g. 30m, 1d6h or permanent.
+    /// </summary>
+    [JsonPropertyName("BanDurations")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? BanDurationsOverride { get; set; }
+
+    /// <summary>
+    /// The ban reasons the admin menu offers.
+    /// </summary>
+    [JsonPropertyName("BanReasons")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? BanReasonsOverride { get; set; }
+
     [JsonIgnore]
     public string ServerUrl
     {
@@ -64,6 +82,20 @@ public class AgentConfig : BasePluginConfig
     {
         get => RconServerManagementEnabledOverride ?? true;
         set => RconServerManagementEnabledOverride = value;
+    }
+
+    [JsonIgnore]
+    public IReadOnlyList<string> BanDurations
+    {
+        get => BanDurationsOverride ?? DefaultBanDurations;
+        set => BanDurationsOverride = value;
+    }
+
+    [JsonIgnore]
+    public IReadOnlyList<string> BanReasons
+    {
+        get => BanReasonsOverride ?? DefaultBanReasons;
+        set => BanReasonsOverride = value;
     }
 
     public RolePermissions? GetRolePermissions(string role)

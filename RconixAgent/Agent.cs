@@ -3,6 +3,7 @@ using RconixAgent.Commands;
 using RconixAgent.Config;
 using RconixAgent.Game;
 using RconixAgent.Handlers;
+using RconixAgent.Menus;
 using RconixAgent.Services;
 
 namespace RconixAgent;
@@ -23,6 +24,7 @@ public sealed class Agent : IDisposable
     private AgentWebSocketClient? _wsClient;
     private PeriodicReportService? _periodicReportService;
     private PlayerRoleManager? _roleManager;
+    private MenuManager? _menus;
 
     public Agent(IGameServer game, AgentConfig config, string version, ILogger logger)
     {
@@ -65,7 +67,13 @@ public sealed class Agent : IDisposable
         new PlayerEventHandler(_game, statsCollector, _wsClient, _roleManager, _logger).Register();
 
         // Register the admin kick and ban commands; the agent server approves each kick and ban before it is applied
-        new AdminCommands(_game, new PlayerModerationService(_game, _wsClient, _logger)).Register();
+        PlayerModerationService moderation = new PlayerModerationService(_game, _wsClient, _logger);
+        new AdminCommands(_game, moderation).Register();
+
+        // Register the admin menu, which kicks and bans through the same service
+        _menus = new MenuManager(_game, _logger);
+        _menus.Register();
+        new AdminMenu(_game, moderation, _menus, _config, _logger).Register();
 
         // Hook Round Start Events
         new RoundEventHandler(_game, _wsClient).Register();
@@ -85,6 +93,10 @@ public sealed class Agent : IDisposable
     public void Dispose()
     {
         _logger.LogInformation("Unloading RconixAgent...");
+
+        // Close the open menus, so that no admin is left frozen in place
+        _menus?.Dispose();
+        _menus = null;
 
         // Stop periodic reporting
         _periodicReportService?.Dispose();
