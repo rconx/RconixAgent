@@ -156,17 +156,17 @@ public sealed class AgentTests : IDisposable
     }
 
     [Theory]
-    [InlineData("restart", DisconnectReason.Restart)]
-    [InlineData("quit", DisconnectReason.Shutdown)]
-    [InlineData(null, DisconnectReason.Shutdown)]
-    public async Task ServerShutdownIsReportedBeforeTheConnectionIsLost(string? engineReason, string reason)
+    [InlineData("restart")]
+    [InlineData("quit")]
+    [InlineData(null)]
+    public async Task ServerShutdownIsReportedWithTheEngineReasonBeforeTheConnectionIsLost(string? engineReason)
     {
         using ServerConnection connection = await StartRegisteredAsync();
 
         _game.ShuttingDown += Raise.EventWith(new ServerShuttingDownEventArgs(engineReason));
 
         AgentMessage disconnect = await connection.ReceiveAsync(MessageType.Disconnect);
-        Assert.Equal(reason, disconnect.GetPayloadAsJson<DisconnectPayload>()?.Reason);
+        Assert.Equal(engineReason, disconnect.GetPayloadAsJson<DisconnectPayload>()?.Reason);
     }
 
     [Fact]

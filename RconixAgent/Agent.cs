@@ -100,7 +100,7 @@ public sealed class Agent : IDisposable
     /// Tells the server why the agent is about to disconnect, once: the first reason reported is the one the server
     /// keeps. Waits briefly until the message is sent, as the process may exit right after.
     /// </summary>
-    public void ReportDisconnect(string reason)
+    public void ReportDisconnect(string? reason)
     {
         AgentWebSocketClient? wsClient = _wsClient;
         if (wsClient == null || Interlocked.Exchange(ref _disconnectReported, 1) == 1)
@@ -146,7 +146,7 @@ public sealed class Agent : IDisposable
     }
 
     private void OnShuttingDown(object? sender, ServerShuttingDownEventArgs e) =>
-        ReportDisconnect(DisconnectReason.FromShutdownReason(e.Reason));
+        ReportDisconnect(e.Reason);
 
     private void OnFatalShutdownStarted(object? sender, EventArgs e) => ReportDisconnect(DisconnectReason.Crash);
 

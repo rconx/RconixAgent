@@ -390,7 +390,7 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
     /// Blocks the caller until the message has been sent, for at most <see cref="DisconnectTimeout"/>, as the process
     /// may exit right after, e.g. when the server shuts down. Does nothing if the agent is not registered.
     /// </summary>
-    public void SendDisconnect(string reason)
+    public void SendDisconnect(string? reason)
     {
         AgentConnection? connection = RegisteredConnection;
         if (connection == null)
