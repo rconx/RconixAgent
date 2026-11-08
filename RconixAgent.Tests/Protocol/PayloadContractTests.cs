@@ -30,7 +30,7 @@ public sealed class PayloadContractTests
             MetamodVersion = "2.0.0-dev+1313",
             MaxPlayersLimit = 32,
             Map = "de_mirage",
-            WorkshopMaps = [new WorkshopMapInfo { WorkshopId = 3070346180, Title = "Raid - Black Ops II", SourceFolder = "mp_raid" }],
+            WorkshopMaps = [new WorkshopMapInfo { WorkshopId = 3625695743, Title = "de_sneid", Maps = ["de_sneid"] }],
             Hostname = "Rconix #1",
             ServerIp = "203.0.113.5",
             Port = 27015,
@@ -45,7 +45,7 @@ public sealed class PayloadContractTests
 
         AssertJson(
             "{\"auth_token\":\"token\",\"agent_version\":\"1.0.0\",\"cs_version\":\"1.40.4.1\",\"cssharp_version\":\"1.0.360\"," +
-            "\"metamod_version\":\"2.0.0-dev\\u002B1313\",\"max_players_limit\":32,\"map\":\"de_mirage\",\"workshop_maps\":[{\"workshop_id\":3070346180,\"title\":\"Raid - Black Ops II\",\"source_folder\":\"mp_raid\"}],\"hostname\":\"Rconix #1\"," +
+            "\"metamod_version\":\"2.0.0-dev\\u002B1313\",\"max_players_limit\":32,\"map\":\"de_mirage\",\"workshop_maps\":[{\"workshop_id\":3625695743,\"title\":\"de_sneid\",\"maps\":[\"de_sneid\"]}],\"hostname\":\"Rconix #1\"," +
             "\"server_ip\":\"203.0.113.5\",\"server_port\":27015,\"rcon_management_enabled\":true,\"rcon_password\":\"Xv8q-2LmT\"," +
             "\"cpu_usage\":12.5,\"memory_info\":" + MemoryJson + ",\"round\":{\"number\":5,\"ct_score\":3,\"t_score\":1}," +
             "\"players\":[" + PlayerJson + "],\"plugins\":[" + PluginJson + "]}",
@@ -93,7 +93,7 @@ public sealed class PayloadContractTests
 
         AssertJson(
             "{\"is_hibernating\":false,\"cpu_usage\":3.25,\"memory_info\":" + MemoryJson + ",\"max_players_limit\":10," +
-            "\"map\":\"de_dust2\",\"workshop_maps\":[{\"workshop_id\":3070346180}],\"hostname\":\"Rconix #1\",\"server_ip\":\"203.0.113.5\",\"tick_stats\":{\"count\":3840,\"late\":2,\"work_sum_us\":9600000,\"work_max_us\":14200," +
+            "\"map\":\"de_dust2\",\"workshop_maps\":[{\"workshop_id\":3070346180,\"maps\":[]}],\"hostname\":\"Rconix #1\",\"server_ip\":\"203.0.113.5\",\"tick_stats\":{\"count\":3840,\"late\":2,\"work_sum_us\":9600000,\"work_max_us\":14200," +
             "\"work_histogram\":[0,12,900,1800,800,250,60,15,2,1]},\"round\":{\"number\":13,\"ct_score\":7,\"t_score\":5}," +
             "\"network\":{\"in_bytes\":5000000000,\"out_bytes\":8000000000},\"rcon_password\":\"\"," +
             "\"players\":[" + PlayerJson + "],\"plugins\":[" + PluginJson + "]}",
