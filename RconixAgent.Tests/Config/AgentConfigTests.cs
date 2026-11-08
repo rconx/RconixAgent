@@ -25,6 +25,17 @@ public sealed class AgentConfigTests
         Assert.Equal("ws://localhost:8080/cs2/cssharp", config.ServerUrl);
         Assert.Equal(60, config.ReportIntervalSeconds);
         Assert.True(config.RconServerManagementEnabled);
+        Assert.Equal(["30m", "1h", "1d", "1w", "1mo", "permanent"], config.BanDurations);
+        Assert.Equal(["Cheating", "Griefing", "Toxic behavior", "Spam"], config.BanReasons);
+    }
+
+    [Fact]
+    public void BanDurationsAndReasonsAreReadFromTheConfigFile()
+    {
+        AgentConfig config = Parse("""{"AuthToken":"token","BanDurations":["15m","permanent"],"BanReasons":["Aimbot"]}""");
+
+        Assert.Equal(["15m", "permanent"], config.BanDurations);
+        Assert.Equal(["Aimbot"], config.BanReasons);
     }
 
     [Fact]

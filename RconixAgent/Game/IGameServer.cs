@@ -1,3 +1,4 @@
+using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.ValveConstants.Protobuf;
 using RconixAgent.Protocol.Models;
 
@@ -46,6 +47,7 @@ public interface IGameServer
 
     event EventHandler? RoundStarted;
 
+
     string CounterStrikeSharpVersion { get; }
 
     string GameDirectory { get; }
@@ -92,6 +94,13 @@ public interface IGameServer
     void RegisterCommand(string name, string description, Action<GameCommand> handler);
 
     /// <summary>
+    /// Registers a listener for chat messages, called on the main game thread before the message is shown, with the
+    /// player's slot and the message. Returning true hides the message from everyone and stops it from being handled
+    /// further, e.g. as a chat command.
+    /// </summary>
+    void RegisterChatListener(Func<int, string, bool> listener);
+
+    /// <summary>
     /// Whether the player has the admin permission flag, directly, through a group or through @css/root.
     /// </summary>
     bool HasPermission(ulong steamId, string flag);
@@ -105,6 +114,24 @@ public interface IGameServer
     /// Prints a message, which may contain chat colors, to the player's chat.
     /// </summary>
     void PrintToChat(int slot, string message);
+
+    /// <summary>
+    /// Returns the keys the player holds down, such as W or E, from the pawn they control: their own while alive, the
+    /// observer pawn while dead or spectating. None if the player has no pawn yet.
+    /// </summary>
+    PlayerButtons GetButtons(int slot);
+
+    /// <summary>
+    /// Shows HTML in the center of the player's screen. It fades out unless shown again, so it is shown every tick
+    /// for as long as it should stay.
+    /// </summary>
+    void PrintToCenterHtml(int slot, string html);
+
+    /// <summary>
+    /// Freezes the player in place while they are alive and walking, or lets them move again if they were frozen
+    /// this way. Does nothing otherwise, e.g. while they are dead, on a ladder or in noclip.
+    /// </summary>
+    void SetMovementFrozen(int slot, bool frozen);
 
     /// <summary>
     /// Prints a message to the server console, without the chat colors it may contain.

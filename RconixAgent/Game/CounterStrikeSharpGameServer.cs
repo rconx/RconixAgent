@@ -106,12 +106,58 @@ public sealed class CounterStrikeSharpGameServer : IGameServer
                 message => info.ReplyToCommand(isChat ? message : WithoutColors(message)), isChat));
         });
 
+    public void RegisterChatListener(Func<int, string, bool> listener)
+    {
+        HookResult OnSay(CCSPlayerController? controller, CommandInfo info) =>
+            controller != null && controller.IsValid && info.ArgCount > 1 && listener(controller.Slot, info.GetArg(1))
+                ? HookResult.Handled
+                : HookResult.Continue;
+
+        _plugin.AddCommandListener("say", OnSay, HookMode.Pre);
+        _plugin.AddCommandListener("say_team", OnSay, HookMode.Pre);
+    }
+
     public bool HasPermission(ulong steamId, string flag) => AdminManager.PlayerHasPermissions(new SteamID(steamId), flag);
 
     public bool CanTarget(ulong callerSteamId, ulong targetSteamId) =>
         AdminManager.CanPlayerTarget(new SteamID(callerSteamId), new SteamID(targetSteamId));
 
     public void PrintToChat(int slot, string message) => Utilities.GetPlayerFromSlot(slot)?.PrintToChat(message);
+
+    public PlayerButtons GetButtons(int slot)
+    {
+        // Pawn is the pawn the player controls, which is the observer pawn while dead or spectating; PlayerPawn would
+        // be their own, which receives no keys then
+        CBasePlayerPawn? pawn = Utilities.GetPlayerFromSlot(slot)?.Pawn.Value;
+        return pawn is { IsValid: true, MovementServices: { } movement }
+            ? (PlayerButtons)movement.Buttons.ButtonStates[0]
+            : default;
+    }
+
+    public void PrintToCenterHtml(int slot, string html) => Utilities.GetPlayerFromSlot(slot)?.PrintToCenterHtml(html);
+
+    public void SetMovementFrozen(int slot, bool frozen)
+    {
+        CCSPlayerPawn? pawn = Utilities.GetPlayerFromSlot(slot)?.PlayerPawn.Value;
+        if (pawn == null || !pawn.IsValid || pawn.LifeState != (byte)LifeState_t.LIFE_ALIVE)
+        {
+            return;
+        }
+
+        // Only a walking player is frozen, and only a player frozen this way is released, so that ladders, noclip
+        // and other plugins' movement types are left alone
+        (MoveType_t from, MoveType_t to) = frozen
+            ? (MoveType_t.MOVETYPE_WALK, MoveType_t.MOVETYPE_OBSOLETE)
+            : (MoveType_t.MOVETYPE_OBSOLETE, MoveType_t.MOVETYPE_WALK);
+        if (pawn.MoveType != from)
+        {
+            return;
+        }
+
+        pawn.MoveType = to;
+        pawn.ActualMoveType = to;
+        Utilities.SetStateChanged(pawn, "CBaseEntity", "m_MoveType");
+    }
 
     public void PrintToServerConsole(string message) => Server.PrintToConsole(WithoutColors(message));
 
