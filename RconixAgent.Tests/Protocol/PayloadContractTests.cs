@@ -71,6 +71,7 @@ public sealed class PayloadContractTests
             IsHibernating = false,
             CpuUsage = 3.25,
             MemoryInfo = Memory(),
+            WorkingSetMaxBytes = 157286400,
             MaxPlayersLimit = 10,
             Map = "de_dust2",
             WorkshopMaps = [new WorkshopMapInfo { WorkshopId = 3070346180 }],
@@ -92,7 +93,8 @@ public sealed class PayloadContractTests
         };
 
         AssertJson(
-            "{\"is_hibernating\":false,\"cpu_usage\":3.25,\"memory_info\":" + MemoryJson + ",\"max_players_limit\":10," +
+            "{\"is_hibernating\":false,\"cpu_usage\":3.25,\"memory_info\":" + MemoryJson + ",\"working_set_max_bytes\":157286400," +
+            "\"max_players_limit\":10," +
             "\"map\":\"de_dust2\",\"workshop_maps\":[{\"workshop_id\":3070346180,\"maps\":[]}],\"hostname\":\"Rconix #1\",\"server_ip\":\"203.0.113.5\",\"tick_stats\":{\"count\":3840,\"late\":2,\"work_sum_us\":9600000,\"work_max_us\":14200," +
             "\"work_histogram\":[0,12,900,1800,800,250,60,15,2,1]},\"round\":{\"number\":13,\"ct_score\":7,\"t_score\":5}," +
             "\"network\":{\"in_bytes\":5000000000,\"out_bytes\":8000000000},\"rcon_password\":\"\"," +
@@ -107,7 +109,7 @@ public sealed class PayloadContractTests
 
         AssertJson(
             "{\"is_hibernating\":null,\"cpu_usage\":0,\"memory_info\":" + EmptyMemoryJson +
-            ",\"max_players_limit\":0,\"workshop_maps\":[],\"players\":[],\"plugins\":[]}",
+            ",\"working_set_max_bytes\":0,\"max_players_limit\":0,\"workshop_maps\":[],\"players\":[],\"plugins\":[]}",
             MessageType.Report, payload);
     }
 

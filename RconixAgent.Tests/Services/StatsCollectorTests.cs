@@ -232,6 +232,7 @@ public sealed class StatsCollectorTests : IDisposable
         Assert.Null(report.TickStats);
         Assert.InRange(report.CpuUsage, 0, 100);
         Assert.True(report.MemoryInfo.WorkingSetBytes > 0);
+        Assert.True(report.WorkingSetMaxBytes >= report.MemoryInfo.WorkingSetBytes);
     }
 
     [Fact]

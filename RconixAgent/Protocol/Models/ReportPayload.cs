@@ -16,6 +16,12 @@ public sealed class ReportPayload
     [JsonPropertyName("memory_info")]
     public MemoryInfo MemoryInfo { get; set; } = new();
 
+    /// <summary>
+    /// The highest working set sampled since the previous report, at least the one in MemoryInfo.
+    /// </summary>
+    [JsonPropertyName("working_set_max_bytes")]
+    public long WorkingSetMaxBytes { get; set; }
+
     [JsonPropertyName("max_players_limit")]
     public int MaxPlayersLimit { get; set; }
 
