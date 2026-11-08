@@ -330,6 +330,12 @@ public sealed class PayloadContractTests
             new DisconnectPayload { Reason = DisconnectReason.PluginReloaded });
     }
 
+    [Fact]
+    public void MapChangePayloadCarriesTheMap()
+    {
+        AssertJson("""{"map":"de_ancient"}""", MessageType.MapChange, new MapChangePayload { Map = "de_ancient" });
+    }
+
     private static void AssertJson<T>(string expected, MessageType type, T payload) =>
         Assert.Equal(expected, AgentMessage.CreateJson(1, type, payload).GetPayloadAsString());
 

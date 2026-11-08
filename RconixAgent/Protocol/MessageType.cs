@@ -18,5 +18,6 @@ public enum MessageType : byte
     AdminKickPlayer = 16,
     AdminBanPlayer = 17,
     ChangeMap = 18,
-    Disconnect = 19
+    Disconnect = 19,
+    MapChange = 20
 }

@@ -140,6 +140,7 @@ public sealed class AgentMessageTests
     [InlineData(MessageType.AdminBanPlayer, 17)]
     [InlineData(MessageType.ChangeMap, 18)]
     [InlineData(MessageType.Disconnect, 19)]
+    [InlineData(MessageType.MapChange, 20)]
     public void MessageTypeCodesMatchTheProtocol(MessageType type, byte typeCode)
     {
         Assert.Equal(typeCode, (byte)type);
