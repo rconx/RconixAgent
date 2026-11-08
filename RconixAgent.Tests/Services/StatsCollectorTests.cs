@@ -235,6 +235,33 @@ public sealed class StatsCollectorTests : IDisposable
     }
 
     [Fact]
+    public async Task WorkshopMapsAreReportedOnConnectAndInReports()
+    {
+        string item = Path.Combine(_gameDirectory, "bin", "linuxsteamrt64", "steamapps", "workshop", "content", "730", "3070346180");
+        Directory.CreateDirectory(item);
+        TestVpk.WriteMaps(Path.Combine(item, "3070346180.vpk"), "mp_raid");
+        File.WriteAllText(Path.Combine(item, "publish_data.txt"), "\"publish_data\"\n{\n\t\"title\"\t\t\"Raid - Black Ops II\"\n\t\"source_folder\"\t\t\"mp_raid\"\n}\n");
+        _game.MapName.Returns("de_dust2");
+        StatsCollector collector = CreateCollector();
+
+        ConnectPayload connect = await _gameThread.RunUntilAsync(collector.GetConnectPayload());
+        ReportPayload report = await _gameThread.RunUntilAsync(collector.GetReportPayload());
+
+        WorkshopMapInfo connectMap = Assert.Single(connect.WorkshopMaps);
+        Assert.Equal((3070346180UL, "Raid - Black Ops II"), (connectMap.WorkshopId, connectMap.Title));
+        Assert.Equal(["mp_raid"], connectMap.Maps);
+        WorkshopMapInfo reportMap = Assert.Single(report.WorkshopMaps);
+        Assert.Equal((3070346180UL, "Raid - Black Ops II"), (reportMap.WorkshopId, reportMap.Title));
+        Assert.Equal(["mp_raid"], reportMap.Maps);
+    }
+
+    [Fact]
+    public async Task NoWorkshopMapsAreReportedWithoutTheWorkshopDirectory()
+    {
+        Assert.Empty((await GetConnectPayload()).WorkshopMaps);
+    }
+
+    [Fact]
     public async Task ReportTellsTheHibernationStateAtTheTimeOfCollection()
     {
         StatsCollector collector = CreateCollector();

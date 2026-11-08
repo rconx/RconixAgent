@@ -27,6 +27,7 @@ public sealed class StatsCollector
     private readonly string _gameDirectory;
     private readonly TickTimeTracker _tickTimeTracker;
     private readonly NetworkCollector _networkCollector = new();
+    private readonly WorkshopMapScanner _workshopMapScanner;
     private bool? _isHibernating;
     // Completed once game globals (map, max players, players, convars) are initialized by the first map load
     private readonly TaskCompletionSource _mapLoaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -42,6 +43,7 @@ public sealed class StatsCollector
         _agentVersion = agentVersion;
         _logger = logger;
         _gameDirectory = ResolveGameDirectory();
+        _workshopMapScanner = new WorkshopMapScanner(_gameDirectory);
         _tickTimeTracker = new TickTimeTracker(game);
 
         // Called on the game thread by the engine; do not infer hibernation from player count.
@@ -101,6 +103,7 @@ public sealed class StatsCollector
         LogFailures(failures);
         cancellationToken.ThrowIfCancellationRequested();
         payload.CounterStrikeVersion = GetCounterStrikeVersion();
+        payload.WorkshopMaps = GetWorkshopMaps();
         payload.CpuUsage = SystemMetrics.GetCpuUsage();
         payload.MemoryInfo = SystemMetrics.GetMemoryInfo();
         return payload;
@@ -160,6 +163,7 @@ public sealed class StatsCollector
         payload.CpuUsage = SystemMetrics.GetCpuUsage();
         payload.MemoryInfo = SystemMetrics.GetMemoryInfo();
         payload.Network = _networkCollector.Collect();
+        payload.WorkshopMaps = GetWorkshopMaps();
         return payload;
     }
 
@@ -226,6 +230,22 @@ public sealed class StatsCollector
         catch
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Scans the downloaded workshop maps; reads the disk, so call off the main game thread.
+    /// </summary>
+    private IReadOnlyList<WorkshopMapInfo> GetWorkshopMaps()
+    {
+        try
+        {
+            return _workshopMapScanner.Scan();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to scan the downloaded workshop maps");
+            return [];
         }
     }
 

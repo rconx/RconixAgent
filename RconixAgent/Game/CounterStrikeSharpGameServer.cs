@@ -120,6 +120,8 @@ public sealed class CounterStrikeSharpGameServer : IGameServer
     /// </summary>
     private static string WithoutColors(string message) => string.Concat(message.Where(c => !char.IsControl(c))).TrimStart();
 
+    public void ExecuteCommand(string command) => Server.ExecuteCommand(command);
+
     public RoundInfo? GetCurrentRound()
     {
         try
