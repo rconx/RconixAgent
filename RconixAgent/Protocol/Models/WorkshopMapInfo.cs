@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
 namespace RconixAgent.Protocol.Models;
@@ -17,8 +18,8 @@ public sealed class WorkshopMapInfo
     public string? Title { get; set; }
 
     /// <summary>
-    /// The folder the map was published from, which is usually its map name, e.g. "mp_raid".
+    /// The names of the maps in the workshop item, as the game reports the map once loaded, e.g. "de_sneid".
     /// </summary>
-    [JsonPropertyName("source_folder")]
-    public string? SourceFolder { get; set; }
+    [JsonPropertyName("maps")]
+    public IReadOnlyList<string> Maps { get; set; } = [];
 }

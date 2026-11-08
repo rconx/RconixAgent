@@ -1,16 +1,19 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
 using RconixAgent.Protocol.Models;
+using RconixAgent.Utils;
 
 namespace RconixAgent.Services;
 
 /// <summary>
 /// Finds the workshop maps in the content directory of the Steam workshop, where the dedicated server downloads each
 /// item into game/bin/&lt;platform&gt;/steamapps/workshop/content/730/&lt;workshop ID&gt;/, as a VPK named after the
-/// item along with a publish_data.txt that describes it.
+/// item (single or split into chunks) along with a publish_data.txt that describes it. The VPK holds each map as
+/// maps/&lt;map&gt;.vpk, named as the game reports it, which the title need not match.
 /// </summary>
 public sealed class WorkshopMapScanner(string gameDirectory)
 {
@@ -18,12 +21,16 @@ public sealed class WorkshopMapScanner(string gameDirectory)
     private const string PublishDataFile = "publish_data.txt";
     private static readonly string[] Platforms = ["linuxsteamrt64", "win64"];
 
+    // The map names read from each VPK, until the file changes; VPKs are large and seldom change.
+    private readonly ConcurrentDictionary<string, CachedMapNames> _mapNamesCache = new(StringComparer.Ordinal);
+
     /// <summary>
     /// Returns the downloaded workshop maps, ordered by workshop ID; throws on I/O failures.
     /// </summary>
     public IReadOnlyList<WorkshopMapInfo> Scan()
     {
         SortedDictionary<ulong, WorkshopMapInfo> maps = [];
+        HashSet<string> scannedVpks = new(StringComparer.Ordinal);
         foreach (string contentDirectory in ContentDirectories())
         {
             foreach (string itemDirectory in Directory.EnumerateDirectories(contentDirectory))
@@ -31,9 +38,15 @@ public sealed class WorkshopMapScanner(string gameDirectory)
                 if (ulong.TryParse(Path.GetFileName(itemDirectory), out ulong id) && id != 0 && !maps.ContainsKey(id)
                     && Directory.EnumerateFiles(itemDirectory, "*.vpk").Any())
                 {
-                    maps[id] = ReadMap(id, itemDirectory);
+                    maps[id] = ReadMap(id, itemDirectory, scannedVpks);
                 }
             }
+        }
+
+        // Forget the VPKs that have been removed.
+        foreach (string path in _mapNamesCache.Keys.Where(path => !scannedVpks.Contains(path)))
+        {
+            _mapNamesCache.TryRemove(path, out _);
         }
 
         return maps.Values.ToList();
@@ -45,9 +58,9 @@ public sealed class WorkshopMapScanner(string gameDirectory)
             .Where(Directory.Exists);
 
     /// <summary>
-    /// Describes the workshop item from its publish_data.txt, leaving the title and source folder out without it.
+    /// Describes the workshop item from its VPK and its publish_data.txt, leaving the title out without it.
     /// </summary>
-    private static WorkshopMapInfo ReadMap(ulong id, string itemDirectory)
+    private WorkshopMapInfo ReadMap(ulong id, string itemDirectory, HashSet<string> scannedVpks)
     {
         string publishDataPath = Path.Combine(itemDirectory, PublishDataFile);
         Dictionary<string, string> publishData = File.Exists(publishDataPath)
@@ -58,9 +71,61 @@ public sealed class WorkshopMapScanner(string gameDirectory)
         {
             WorkshopId = id,
             Title = NonBlank(publishData.GetValueOrDefault("title")),
-            SourceFolder = NonBlank(publishData.GetValueOrDefault("source_folder"))
+            Maps = ReadMapNames(itemDirectory, scannedVpks)
         };
     }
+
+    /// <summary>
+    /// Returns the names of the maps in the VPKs of the item: the &lt;map&gt;_dir.vpk of each VPK split into chunks
+    /// (&lt;map&gt;_000.vpk, &lt;map&gt;_001.vpk...), or else each single-file VPK.
+    /// </summary>
+    private List<string> ReadMapNames(string itemDirectory, HashSet<string> scannedVpks)
+    {
+        List<string> vpks = Directory.EnumerateFiles(itemDirectory, "*.vpk")
+            .Where(path => !IsChunk(Path.GetFileNameWithoutExtension(path)))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        scannedVpks.UnionWith(vpks);
+
+        return vpks
+            .SelectMany(GetMapNames)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private IReadOnlyList<string> GetMapNames(string vpkPath)
+    {
+        FileInfo file = new(vpkPath);
+        if (_mapNamesCache.TryGetValue(vpkPath, out CachedMapNames? cached)
+            && cached.LastWriteTimeUtc == file.LastWriteTimeUtc && cached.Length == file.Length)
+        {
+            return cached.MapNames;
+        }
+
+        IReadOnlyList<string> mapNames;
+        try
+        {
+            mapNames = VpkDirectory.ReadMapNames(vpkPath);
+        }
+        catch (InvalidDataException)
+        {
+            // Not a VPK of a map, e.g. one still being downloaded.
+            mapNames = [];
+        }
+
+        _mapNamesCache[vpkPath] = new CachedMapNames(file.LastWriteTimeUtc, file.Length, mapNames);
+        return mapNames;
+    }
+
+    /// <summary>
+    /// Whether the file name is a chunk of a split VPK, which ends with an underscore and three digits; the chunks
+    /// hold the data, while the &lt;name&gt;_dir.vpk holds the file list.
+    /// </summary>
+    private static bool IsChunk(string name) =>
+        name.Length > 4 && name[^4] == '_' && name[^3..].All(char.IsAsciiDigit);
+
+    private sealed record CachedMapNames(DateTime LastWriteTimeUtc, long Length, IReadOnlyList<string> MapNames);
 
     private static string? NonBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
