@@ -136,10 +136,11 @@ public sealed class AgentMessageTests
     [InlineData(MessageType.RoundStart, 13)]
     [InlineData(MessageType.GrantRole, 14)]
     [InlineData(MessageType.SetRconPassword, 15)]
+    [InlineData(MessageType.ChangeMap, 18)]
     public void MessageTypeCodesMatchTheProtocol(MessageType type, byte typeCode)
     {
         Assert.Equal(typeCode, (byte)type);
-        Assert.Equal(9, Enum.GetValues<MessageType>().Length);
+        Assert.Equal(10, Enum.GetValues<MessageType>().Length);
     }
 
     private static AgentMessage Message(string payload) => new(-1, MessageType.KickPlayer, Encoding.UTF8.GetBytes(payload));

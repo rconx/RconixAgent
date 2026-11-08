@@ -85,6 +85,11 @@ public interface IGameServer
     void KickPlayer(int slot, NetworkDisconnectionReason reason);
 
     /// <summary>
+    /// Runs a server console command. The command is run as is, so callers must not pass untrusted text unchecked.
+    /// </summary>
+    void ExecuteCommand(string command);
+
+    /// <summary>
     /// Returns the round in progress, or null if the game rules are not available, e.g. before the first map load.
     /// </summary>
     RoundInfo? GetCurrentRound();

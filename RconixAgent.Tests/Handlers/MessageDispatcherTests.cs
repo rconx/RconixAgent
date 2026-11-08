@@ -32,7 +32,7 @@ public sealed class MessageDispatcherTests : IDisposable
         _game = TestGameServer.Create(_gameThread);
         _roleManager = new PlayerRoleManager(config);
         _dispatcher = new MessageDispatcher(new PlayerCommandHandler(_game, _roleManager, _logger),
-            new RconCommandHandler(config, _game, _logger), _logger);
+            new RconCommandHandler(config, _game, _logger), new MapCommandHandler(_game, _logger), _logger);
     }
 
     [Fact]
@@ -62,6 +62,15 @@ public sealed class MessageDispatcherTests : IDisposable
         _dispatcher.Dispatch(_connection, Message(MessageType.KickPlayer, "{}"));
 
         _logger.AssertLogged(LogLevel.Warning, "Failed to parse KICK_PLAYER request");
+    }
+
+    [Fact]
+    public void ChangeMapIsHandledByTheMapHandler()
+    {
+        _dispatcher.Dispatch(_connection, Message(MessageType.ChangeMap, """{"map":"de_inferno"}"""));
+        _gameThread.RunWorldUpdate();
+
+        _game.Received(1).ExecuteCommand("changelevel de_inferno");
     }
 
     [Theory]

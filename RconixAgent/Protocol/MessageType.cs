@@ -14,5 +14,6 @@ public enum MessageType : byte
     KickPlayer = 12,
     RoundStart = 13,
     GrantRole = 14,
-    SetRconPassword = 15
+    SetRconPassword = 15,
+    ChangeMap = 18
 }
