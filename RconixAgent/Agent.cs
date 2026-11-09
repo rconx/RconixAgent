@@ -80,6 +80,9 @@ public sealed class Agent : IDisposable
         // Hook Round Start Events
         new RoundEventHandler(_game, _wsClient).Register();
 
+        // Report every map change as soon as the new map has loaded
+        new MapEventHandler(_game, _wsClient).Register();
+
         // Tell the server why it is about to lose the connection when the game server shuts down or crashes
         _game.ShuttingDown += OnShuttingDown;
         _game.FatalShutdownStarted += OnFatalShutdownStarted;
