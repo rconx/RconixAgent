@@ -14,9 +14,9 @@ public sealed class PayloadContractTests
     private const string PluginJson =
         """{"name":"RconixAgent","version":"1.0.0","author":"rconix","description":"Agent","path":"/plugins/RconixAgent/RconixAgent.dll"}""";
     private const string MemoryJson =
-        """{"total_memory":8589934592,"working_set_bytes":104857600,"private_bytes":52428800,"gc_total_bytes":1048576}""";
+        """{"total_memory":8589934592,"working_set_bytes":104857600}""";
     private const string EmptyMemoryJson =
-        """{"total_memory":0,"working_set_bytes":0,"private_bytes":0,"gc_total_bytes":0}""";
+        """{"total_memory":0,"working_set_bytes":0}""";
 
     [Fact]
     public void ConnectPayload()
@@ -332,9 +332,7 @@ public sealed class PayloadContractTests
     private static MemoryInfo Memory() => new()
     {
         TotalMemory = 8589934592,
-        WorkingSetBytes = 104857600,
-        PrivateBytes = 52428800,
-        GcTotalBytes = 1048576
+        WorkingSetBytes = 104857600
     };
 
     private static PlayerInfo Player() => new()

@@ -23,7 +23,5 @@ public sealed class SystemMetricsTests
 
         Assert.True(memory.TotalMemory > 0);
         Assert.True(memory.WorkingSetBytes > 0);
-        Assert.True(memory.PrivateBytes >= 0);
-        Assert.True(memory.GcTotalBytes > 0);
     }
 }

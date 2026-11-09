@@ -95,7 +95,7 @@ public static class SystemMetrics
     }
 
     /// <summary>
-    /// Returns current working set, private memory, and GC memory.
+    /// Returns the total available memory and the current working set of this process.
     /// </summary>
     public static MemoryInfo GetMemoryInfo()
     {
@@ -113,9 +113,7 @@ public static class SystemMetrics
             return new MemoryInfo
             {
                 TotalMemory = GetTotalMemory(),
-                WorkingSetBytes = CurrentProcess.WorkingSet64,
-                PrivateBytes = CurrentProcess.PrivateMemorySize64,
-                GcTotalBytes = GC.GetTotalMemory(false)
+                WorkingSetBytes = CurrentProcess.WorkingSet64
             };
         }
         catch
