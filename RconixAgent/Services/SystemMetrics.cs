@@ -95,25 +95,6 @@ public static class SystemMetrics
     }
 
     /// <summary>
-    /// Returns the current working set of this process, or 0 when it cannot be read.
-    /// </summary>
-    public static long GetWorkingSetBytes()
-    {
-        lock (SampleLock)
-        {
-            try
-            {
-                CurrentProcess.Refresh();
-                return CurrentProcess.WorkingSet64;
-            }
-            catch
-            {
-                return 0;
-            }
-        }
-    }
-
-    /// <summary>
     /// Returns current working set, private memory, and GC memory.
     /// </summary>
     public static MemoryInfo GetMemoryInfo()

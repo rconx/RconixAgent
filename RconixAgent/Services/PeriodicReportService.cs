@@ -15,8 +15,6 @@ namespace RconixAgent.Services;
 /// </summary>
 public sealed class PeriodicReportService : IDisposable
 {
-    private static readonly TimeSpan MemorySampleInterval = TimeSpan.FromSeconds(5);
-
     private readonly AgentConfig _config;
     private readonly StatsCollector _statsCollector;
     private readonly AgentWebSocketClient _wsClient;
@@ -24,7 +22,6 @@ public sealed class PeriodicReportService : IDisposable
     private readonly ILogger _logger;
     private readonly SemaphoreSlim _collectionLock = new(1, 1);
     private Timer? _timer;
-    private Timer? _memorySampleTimer;
     private CancellationTokenSource? _sessionCancellation;
     private int _connectionVersion;
     private volatile bool _isDisposed;
@@ -107,16 +104,12 @@ public sealed class PeriodicReportService : IDisposable
         }, token);
         TimeSpan interval = TimeSpan.FromSeconds(_config.ReportIntervalSeconds);
         _timer = new Timer(state => _ = SendReportAsync(connection, baseline, version, token), null, interval, interval);
-        _memorySampleTimer = new Timer(state => _statsCollector.SampleMemory(), null, MemorySampleInterval,
-            MemorySampleInterval);
     }
 
     private void StopTimer()
     {
         _timer?.Dispose();
         _timer = null;
-        _memorySampleTimer?.Dispose();
-        _memorySampleTimer = null;
         _sessionCancellation?.Cancel();
         _sessionCancellation?.Dispose();
         _sessionCancellation = null;

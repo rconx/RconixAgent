@@ -27,7 +27,6 @@ public sealed class StatsCollector
     private readonly string _gameDirectory;
     private readonly TickTimeTracker _tickTimeTracker;
     private readonly NetworkCollector _networkCollector = new();
-    private readonly MemoryPeakTracker _memoryPeakTracker = new();
     private readonly WorkshopMapScanner _workshopMapScanner;
     private bool? _isHibernating;
     // Completed once game globals (map, max players, players, convars) are initialized by the first map load
@@ -128,7 +127,6 @@ public sealed class StatsCollector
     public void Reset()
     {
         _tickTimeTracker.StartCollection();
-        _memoryPeakTracker.Reset();
     }
 
     /// <summary>
@@ -137,7 +135,6 @@ public sealed class StatsCollector
     public void StopCollection()
     {
         _tickTimeTracker.StopCollection();
-        _memoryPeakTracker.Reset();
     }
 
     /// <summary>
@@ -165,16 +162,10 @@ public sealed class StatsCollector
         cancellationToken.ThrowIfCancellationRequested();
         payload.CpuUsage = SystemMetrics.GetCpuUsage();
         payload.MemoryInfo = SystemMetrics.GetMemoryInfo();
-        payload.WorkingSetMaxBytes = _memoryPeakTracker.GetAndReset(payload.MemoryInfo.WorkingSetBytes);
         payload.Network = _networkCollector.Collect();
         payload.WorkshopMaps = GetWorkshopMaps();
         return payload;
     }
-
-    /// <summary>
-    /// Samples the process working set for the peak of the current report window. Call from a background thread.
-    /// </summary>
-    public void SampleMemory() => _memoryPeakTracker.Record(SystemMetrics.GetWorkingSetBytes());
 
     /// <summary>
     /// Primes the network baseline on a background worker before the first report.
