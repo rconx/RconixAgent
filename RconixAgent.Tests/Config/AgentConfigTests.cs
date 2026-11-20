@@ -43,24 +43,24 @@ public sealed class AgentConfigTests
     public void SettingsAreReadFromTheConfigFile()
     {
         AgentConfig config = Parse(
-            """{"AuthToken":"token","ServerUrl":"wss://fra.agent.rconix.gg/cs2/cssharp","ReportIntervalSeconds":30,"RconServerManagementEnabled":false}""");
+            """{"AuthToken":"token","ServerUrl":"wss://fra.agent.rconix.gg/cs2/cssharp","ReportIntervalSeconds":45,"RconServerManagementEnabled":false}""");
 
         Assert.Equal("token", config.AuthToken);
         Assert.Equal("wss://fra.agent.rconix.gg/cs2/cssharp", config.ServerUrl);
-        Assert.Equal(30, config.ReportIntervalSeconds);
+        Assert.Equal(45, config.ReportIntervalSeconds);
         Assert.False(config.RconServerManagementEnabled);
     }
 
     [Fact]
     public void OnlySettingsThatWereSetAreWrittenToTheConfigFile()
     {
-        AgentConfig config = new() { AuthToken = "token", ReportIntervalSeconds = 30, RconServerManagementEnabled = false };
+        AgentConfig config = new() { AuthToken = "token", ReportIntervalSeconds = 45, RconServerManagementEnabled = false };
 
         using JsonDocument json = JsonDocument.Parse(JsonSerializer.Serialize(config));
 
         Assert.Equal(["AuthToken", "ConfigVersion", "RconServerManagementEnabled", "ReportIntervalSeconds"],
             json.RootElement.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
-        Assert.Equal(30, json.RootElement.GetProperty("ReportIntervalSeconds").GetInt32());
+        Assert.Equal(45, json.RootElement.GetProperty("ReportIntervalSeconds").GetInt32());
         Assert.False(json.RootElement.GetProperty("RconServerManagementEnabled").GetBoolean());
     }
 
@@ -68,12 +68,12 @@ public sealed class AgentConfigTests
     public void RetiredSettingsAreIgnoredAndDroppedFromExistingConfigs()
     {
         AgentConfig config = Parse(
-            """{"SendConsoleLogs":true,"AllowRemoteExec":true,"AllowedFileRoot":"/srv/cs2","AuthToken":"token","ReportIntervalSeconds":30}""");
+            """{"SendConsoleLogs":true,"AllowRemoteExec":true,"AllowedFileRoot":"/srv/cs2","AuthToken":"token","ReportIntervalSeconds":45}""");
 
         using JsonDocument json = JsonDocument.Parse(JsonSerializer.Serialize(config));
 
         Assert.Equal("token", config.AuthToken);
-        Assert.Equal(30, config.ReportIntervalSeconds);
+        Assert.Equal(45, config.ReportIntervalSeconds);
         Assert.Equal(["AuthToken", "ConfigVersion", "ReportIntervalSeconds"],
             json.RootElement.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
     }
@@ -202,11 +202,23 @@ public sealed class AgentConfigTests
             new AgentConfig { AuthToken = "token", ServerUrl = serverUrl }.Validate());
     }
 
-    [Fact]
-    public void ConfigWithANegativeReportIntervalIsInvalid()
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    [InlineData(30)]
+    public void ConfigWithAReportIntervalOfThirtySecondsOrLessOtherThanZeroIsInvalid(int seconds)
     {
-        Assert.Equal(["ReportIntervalSeconds is -1: it must be 0 (reporting disabled) or more"],
-            new AgentConfig { AuthToken = "token", ReportIntervalSeconds = -1 }.Validate());
+        Assert.Equal([$"ReportIntervalSeconds is {seconds}: it must be 0 (reporting disabled) or more than 30"],
+            new AgentConfig { AuthToken = "token", ReportIntervalSeconds = seconds }.Validate());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(31)]
+    [InlineData(3600)]
+    public void ConfigWithAReportIntervalOfZeroOrAboveThirtySecondsIsValid(int seconds)
+    {
+        Assert.Empty(new AgentConfig { AuthToken = "token", ReportIntervalSeconds = seconds }.Validate());
     }
 
     [Fact]

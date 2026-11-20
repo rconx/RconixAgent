@@ -22,6 +22,11 @@ public class AgentConfig : BasePluginConfig
         ["VIEWER"] = new RolePermissions { Immunity = 25 }
     };
 
+    /// <summary>
+    /// The report interval must be above this, unless it is 0, which disables periodic reporting.
+    /// </summary>
+    public const int MinReportIntervalSecondsExclusive = 30;
+
     private static readonly IReadOnlyList<string> DefaultBanDurations = ["30m", "1h", "1d", "1w", "1mo", "permanent"];
 
     private static readonly IReadOnlyList<string> DefaultBanReasons = ["Cheating", "Griefing", "Toxic behavior", "Spam"];
@@ -153,9 +158,9 @@ public class AgentConfig : BasePluginConfig
             errors.Add($"ServerUrl \"{ServerUrl}\" is not a ws:// or wss:// URL");
         }
 
-        if (ReportIntervalSeconds < 0)
+        if (ReportIntervalSeconds != 0 && ReportIntervalSeconds <= MinReportIntervalSecondsExclusive)
         {
-            errors.Add($"ReportIntervalSeconds is {ReportIntervalSeconds}: it must be 0 (reporting disabled) or more");
+            errors.Add($"ReportIntervalSeconds is {ReportIntervalSeconds}: it must be 0 (reporting disabled) or more than {MinReportIntervalSecondsExclusive}");
         }
 
         if (LogLevelOverride != null && !TryParseLogLevel(LogLevelOverride, out _))
