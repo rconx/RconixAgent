@@ -56,7 +56,7 @@ public sealed class AgentTests : IDisposable
         Assert.Equal("de_mirage", payload.Map);
         Assert.Equal("Rconix #1", payload.Hostname);
         Assert.Equal(SteamId, Assert.Single(payload.Players).SteamId);
-        _logger.AssertLogged(LogLevel.Information, $"RconixAgent successfully loaded. Target Server URL: {_server.Url}");
+        _logger.AssertLogged(LogLevel.Information, $"RconixAgent v1.2.3 successfully loaded. Target Server URL: {_server.Url}");
     }
 
     [Fact]

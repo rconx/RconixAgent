@@ -41,7 +41,7 @@ public sealed class Agent : IDisposable
     /// </summary>
     public void Start()
     {
-        _logger.LogInformation("Initializing RconixAgent (v{Version})...", _version);
+        _logger.LogDebug("Initializing RconixAgent (v{Version})...", _version);
 
         // Initialize Services
         StatsCollector statsCollector = new StatsCollector(_game, _config, _version, _logger);
@@ -88,7 +88,11 @@ public sealed class Agent : IDisposable
         // actions to the game thread, bound to the connection that requested them.
         _wsClient.Start(messageDispatcher.Dispatch);
 
-        _logger.LogInformation("RconixAgent successfully loaded. Target Server URL: {Url}", _config.ServerUrl);
+        _logger.LogInformation("RconixAgent v{Version} successfully loaded. Target Server URL: {Url}", _version, _config.ServerUrl);
+        if (_config.LogLevel != LogLevel.Information)
+        {
+            _logger.LogInformation("Log level: {Level}", _config.LogLevel.ToString());
+        }
     }
 
     /// <summary>
@@ -109,7 +113,7 @@ public sealed class Agent : IDisposable
 
     public void Dispose()
     {
-        _logger.LogInformation("Unloading RconixAgent...");
+        _logger.LogDebug("Unloading RconixAgent...");
 
         // Close the open menus, so that no admin is left frozen in place
         _menus?.Dispose();

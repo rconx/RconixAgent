@@ -2,6 +2,7 @@ using CounterStrikeSharp.API.Core;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Config;
 using RconixAgent.Game;
+using RconixAgent.Logging;
 using RconixAgent.Protocol.Models;
 
 namespace RconixAgent;
@@ -37,7 +38,8 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
             return;
         }
 
-        _agent = new Agent(new CounterStrikeSharpGameServer(this), Config, ModuleVersion, Logger);
+        ILogger logger = new LevelFilteringLogger(Logger, Config.LogLevel);
+        _agent = new Agent(new CounterStrikeSharpGameServer(this), Config, ModuleVersion, logger);
         _agent.Start();
     }
 

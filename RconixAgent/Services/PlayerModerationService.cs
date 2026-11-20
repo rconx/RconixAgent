@@ -98,6 +98,7 @@ public sealed class PlayerModerationService
     private async Task KickAsync(ulong? callerSteamId, AdminKickPlayerRequest request)
     {
         string name = Describe(request.Nickname, request.SteamId);
+        _logger.LogDebug("Asking Rconix to approve the kick of player {SteamId} requested by {Actor}", request.SteamId, request.ActorSteamId);
         try
         {
             AgentMessage message = await _requests
@@ -149,6 +150,8 @@ public sealed class PlayerModerationService
             DurationSeconds = durationSeconds,
             Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()
         };
+        _logger.LogDebug("Asking Rconix to approve the ban of player {SteamId} for {Seconds}s requested by {Actor}",
+            targetSteamId, durationSeconds, actorSteamId);
         try
         {
             AgentMessage message = await _requests

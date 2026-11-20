@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json.Serialization;
 using CounterStrikeSharp.API.Core;
+using Microsoft.Extensions.Logging;
 using RconixAgent.Commands;
 
 namespace RconixAgent.Config;
@@ -24,6 +25,9 @@ public class AgentConfig : BasePluginConfig
     private static readonly IReadOnlyList<string> DefaultBanDurations = ["30m", "1h", "1d", "1w", "1mo", "permanent"];
 
     private static readonly IReadOnlyList<string> DefaultBanReasons = ["Cheating", "Griefing", "Toxic behavior", "Spam"];
+
+    private static readonly LogLevel[] LogLevels =
+        [LogLevel.Trace, LogLevel.Debug, LogLevel.Information, LogLevel.Warning, LogLevel.Error, LogLevel.Critical];
 
     [JsonPropertyName("AuthToken")]
     public string AuthToken { get; set; } = PlaceholderAuthToken;
@@ -64,6 +68,14 @@ public class AgentConfig : BasePluginConfig
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? BanReasonsOverride { get; set; }
 
+    /// <summary>
+    /// The least severe messages the agent logs: Trace, Debug, Information, Warning, Error or Critical. Debug adds the
+    /// details worth reporting along with a problem, such as the stack traces of expected failures.
+    /// </summary>
+    [JsonPropertyName("LogLevel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LogLevelOverride { get; set; }
+
     [JsonIgnore]
     public string ServerUrl
     {
@@ -99,6 +111,18 @@ public class AgentConfig : BasePluginConfig
         set => BanReasonsOverride = value;
     }
 
+    /// <summary>
+    /// The configured log level; Information when the config does not set a valid one.
+    /// </summary>
+    [JsonIgnore]
+    public LogLevel LogLevel => TryParseLogLevel(LogLevelOverride, out LogLevel level) ? level : LogLevel.Information;
+
+    private static bool TryParseLogLevel(string? text, out LogLevel level)
+    {
+        level = LogLevels.FirstOrDefault(candidate => string.Equals(candidate.ToString(), text?.Trim(), StringComparison.OrdinalIgnoreCase), LogLevel.None);
+        return level != LogLevel.None;
+    }
+
     public RolePermissions? GetRolePermissions(string role)
     {
         if (RolesOverride != null && RolesOverride.TryGetValue(role, out RolePermissions? configured))
@@ -132,6 +156,11 @@ public class AgentConfig : BasePluginConfig
         if (ReportIntervalSeconds < 0)
         {
             errors.Add($"ReportIntervalSeconds is {ReportIntervalSeconds}: it must be 0 (reporting disabled) or more");
+        }
+
+        if (LogLevelOverride != null && !TryParseLogLevel(LogLevelOverride, out _))
+        {
+            errors.Add($"LogLevel \"{LogLevelOverride}\" is not a log level: use {string.Join(", ", LogLevels)}");
         }
 
         foreach ((string role, RolePermissions? permissions) in RolesOverride ?? new Dictionary<string, RolePermissions>(StringComparer.Ordinal))

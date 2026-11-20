@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using RconixAgent.Config;
 
 namespace RconixAgent.Tests.Config;
@@ -75,6 +76,31 @@ public sealed class AgentConfigTests
         Assert.Equal(30, config.ReportIntervalSeconds);
         Assert.Equal(["AuthToken", "ConfigVersion", "ReportIntervalSeconds"],
             json.RootElement.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(null, LogLevel.Information)]
+    [InlineData("Debug", LogLevel.Debug)]
+    [InlineData("trace", LogLevel.Trace)]
+    [InlineData(" Warning ", LogLevel.Warning)]
+    public void LogLevelIsReadFromTheConfigFile(string? logLevel, LogLevel expected)
+    {
+        AgentConfig config = new() { AuthToken = "token", LogLevelOverride = logLevel };
+
+        Assert.Equal(expected, config.LogLevel);
+        Assert.Empty(config.Validate());
+    }
+
+    [Theory]
+    [InlineData("Verbose")]
+    [InlineData("None")]
+    [InlineData("1")]
+    [InlineData("")]
+    public void UnknownLogLevelIsAConfigError(string logLevel)
+    {
+        AgentConfig config = new() { AuthToken = "token", LogLevelOverride = logLevel };
+
+        Assert.Contains($"LogLevel \"{logLevel}\" is not a log level: use Trace, Debug, Information, Warning, Error, Critical", config.Validate());
     }
 
     [Theory]

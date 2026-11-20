@@ -73,7 +73,7 @@ public sealed class AgentWebSocketClientReconnectTests : IDisposable
         await connection.CloseAsync();
 
         Assert.Equal(WebSocketState.Closed, connection.State);
-        _logger.AssertLogged(LogLevel.Information, "Server initiated WebSocket close: Closed by the test");
+        _logger.AssertLogged(LogLevel.Warning, "The agent server closed the connection: NormalClosure Closed by the test");
     }
 
     [Fact]

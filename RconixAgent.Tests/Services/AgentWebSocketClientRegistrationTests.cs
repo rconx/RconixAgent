@@ -67,7 +67,7 @@ public sealed class AgentWebSocketClientRegistrationTests : IDisposable
         Assert.Equal("attempt 2", connect.GetPayloadAsJson<ConnectPayload>()?.AgentVersion);
         await second.RespondAsync(connect, new ConnectResponse { Success = true });
         await _registered.NextAsync();
-        _logger.AssertLogged(LogLevel.Warning, "The server did not respond to CONNECT within 1s, reconnecting");
+        _logger.AssertLogged(LogLevel.Warning, "The agent server did not respond to CONNECT within 1s, reconnecting");
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class AgentWebSocketClientRegistrationTests : IDisposable
         AgentMessage connect = await connection.ReceiveAsync(MessageType.Connect);
 
         Assert.Equal("attempt 2", connect.GetPayloadAsJson<ConnectPayload>()?.AgentVersion);
-        _logger.AssertLogged(LogLevel.Error, "Failed to send CONNECTION message");
+        _logger.AssertLogged(LogLevel.Error, "Failed to send the CONNECT message");
     }
 
     [Fact]

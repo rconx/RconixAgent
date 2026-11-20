@@ -1,11 +1,14 @@
 using System;
 using System.IO;
+using System.Net.Http;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Config;
+using RconixAgent.Logging;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
 
@@ -32,6 +35,7 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
     private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan DefaultDisconnectTimeout = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan ConnectFailureWarningInterval = TimeSpan.FromMinutes(5);
 
     private readonly AgentConfig _config;
     private readonly Func<CancellationToken, Task<ConnectPayload>> _connectPayloadProvider;
@@ -54,6 +58,10 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
     private int _messageIdCounter;
     private int _isStarted;
     private int _isDisposed;
+    // Failed attempts to connect and register since the agent was last registered, and when the last one was logged
+    // as a warning; the others are logged at the debug level, so that an unreachable server does not flood the console
+    private int _connectFailures;
+    private long _lastConnectFailureWarningAt;
 
     /// <summary>
     /// The delay before reconnecting once a connection has ended. Only tests change it.
@@ -158,7 +166,7 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
 
         try
         {
-            _logger.LogInformation("Connecting to agent server: {Uri}", uri);
+            _logger.LogDebug("Connecting to the agent server {Uri}", uri);
 
             using (CancellationTokenSource handshakeCts = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
@@ -166,7 +174,7 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
                 await ws.ConnectAsync(uri, handshakeCts.Token).ConfigureAwait(false);
             }
 
-            _logger.LogInformation("WebSocket connected successfully to {Uri}", uri);
+            _logger.LogDebug("WebSocket connected to {Uri}, registering the agent", uri);
             connection = new AgentConnection(this, ws, token);
             _connection = connection;
 
@@ -179,7 +187,7 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "WebSocket error or disconnection");
+            LogConnectionFailure(ex, uri, connection);
         }
         finally
         {
@@ -198,8 +206,36 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
         {
             TimeSpan reconnectDelay = _reconnectImmediately ? TimeSpan.Zero : ReconnectDelay;
             _reconnectImmediately = false;
-            _logger.LogInformation("Reconnecting in {Seconds}s...", reconnectDelay.TotalSeconds);
+            _logger.LogDebug("Reconnecting in {Seconds}s...", reconnectDelay.TotalSeconds);
             ScheduleTimer(_connectTimer, reconnectDelay);
+        }
+    }
+
+    /// <summary>
+    /// Logs why a connection could not be opened or was lost: network failures, which are expected from time to time,
+    /// without their stack trace below the debug level, and any other failure with it.
+    /// </summary>
+    private void LogConnectionFailure(Exception ex, Uri uri, AgentConnection? connection)
+    {
+        if (!IsConnectionFailure(ex))
+        {
+            _logger.LogError(ex, "Unexpected error on the connection to the agent server {Uri}", uri);
+        }
+        else if (connection != null)
+        {
+            _logger.LogExpectedFailure(connection.IsRegistered ? LogLevel.Warning : NextConnectFailureLevel(), ex,
+                "Lost the connection to the agent server");
+        }
+        else if (ex is OperationCanceledException)
+        {
+            _logger.LogExpectedFailure(NextConnectFailureLevel(), ex,
+                "Could not connect to the agent server {Uri}: no response within {Seconds}s, retrying every {RetrySeconds}s",
+                uri, HandshakeTimeout.TotalSeconds, ReconnectDelay.TotalSeconds);
+        }
+        else
+        {
+            _logger.LogExpectedFailure(NextConnectFailureLevel(), ex,
+                "Could not connect to the agent server {Uri}, retrying every {RetrySeconds}s", uri, ReconnectDelay.TotalSeconds);
         }
     }
 
@@ -216,6 +252,7 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
         await registration.ConfigureAwait(false);
         connection.Dispose();
 
+        _logger.LogDebug("The connection to the agent server has ended");
         if (wasRegistered)
         {
             RaiseEvent(Disconnected, nameof(Disconnected));
@@ -246,14 +283,14 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
         {
             if (connection.TryExpireRegistration())
             {
-                _logger.LogWarning(ex, "The server did not respond to CONNECT within {Seconds}s, reconnecting",
-                    responseTimeout.TotalSeconds);
+                _logger.LogExpectedFailure(NextConnectFailureLevel(), ex,
+                    "The agent server did not respond to CONNECT within {Seconds}s, reconnecting", responseTimeout.TotalSeconds);
                 connection.Terminate();
             }
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to send CONNECTION message, reconnecting");
+            _logger.LogError(ex, "Failed to send the CONNECT message, reconnecting");
             connection.Terminate();
         }
     }
@@ -265,9 +302,10 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
     /// <returns>A task that completes once the message has been written, or dropped as the connection has ended.</returns>
     private async Task SendConnectMessageAsync(AgentConnection connection, CancellationToken token)
     {
+        _logger.LogDebug("Gathering the CONNECT payload; it waits for the first map to load");
         ConnectPayload payload = await _connectPayloadProvider(token).WaitAsync(token).ConfigureAwait(false);
 
-        _logger.LogInformation("Sending CONNECTION message to server...");
+        _logger.LogDebug("Sending the CONNECT message");
         await Enqueue(connection, MessageType.Connect, () =>
         {
             AgentMessage message = AgentMessage.CreateJson(NextMessageId(), MessageType.Connect, payload);
@@ -313,12 +351,13 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
                 // The response timeout has just terminated the connection
                 return true;
             }
+            Volatile.Write(ref _connectFailures, 0);
             _logger.LogInformation("Agent registered with server");
             RaiseEvent(Registered, nameof(Registered));
             return false;
         }
 
-        _logger.LogWarning("Server: {Message}", response.Message);
+        _logger.Log(response.ShouldReconnect ? NextConnectFailureLevel() : LogLevel.Warning, "Server: {Message}", response.Message);
         _reconnectImmediately = ApplyRedirect(response.RedirectUrl) && response.ShouldReconnect;
 
         if (!response.ShouldReconnect)
@@ -490,14 +529,17 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
 
             using CancellationTokenSource sendCts = CancellationTokenSource.CreateLinkedTokenSource(connection.Token);
             sendCts.CancelAfter(SendTimeout);
-            await connection.Socket.SendAsync(message.ToBytes(), WebSocketMessageType.Binary, true, sendCts.Token)
+            byte[] bytes = message.ToBytes();
+            await connection.Socket.SendAsync(bytes, WebSocketMessageType.Binary, true, sendCts.Token)
                 .ConfigureAwait(false);
+            _logger.LogDebug("Sent message ID: {MessageId}, Type: {Type} ({TypeCode}), Payload size: {Length} bytes",
+                message.MessageId, message.Type, message.TypeCode, message.Payload.Length);
         }
         catch (Exception ex)
         {
             if (connection.IsActive)
             {
-                _logger.LogWarning(ex, "Failed to send WebSocket message ID {Id}, Type {Type}; closing the connection",
+                _logger.LogExpectedFailure(LogLevel.Warning, ex, "Failed to send message ID {Id}, Type {Type}; closing the connection",
                     message?.MessageId, queued.Type);
                 connection.Terminate();
             }
@@ -549,6 +591,8 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
                 {
                     // The agent numbers its messages with positive IDs and the server with negative ones, so this
                     // answers a request of the agent
+                    _logger.LogDebug("Received response ID: {MessageId}, Type: {Type} ({TypeCode}), Payload size: {Length} bytes",
+                        agentMessage.MessageId, agentMessage.Type, agentMessage.TypeCode, agentMessage.Payload.Length);
                     if (!connection.TryCompleteRequest(agentMessage))
                     {
                         _logger.LogWarning("Ignoring response ID {Id}, Type {Type} ({TypeCode}), which answers no pending request; it may have timed out",
@@ -582,7 +626,8 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
 
             if (result.MessageType == WebSocketMessageType.Close)
             {
-                _logger.LogInformation("Server initiated WebSocket close: {StatusDescription}", result.CloseStatusDescription);
+                _logger.Log(connection.IsRegistered ? LogLevel.Warning : NextConnectFailureLevel(),
+                    "The agent server closed the connection: {Status} {StatusDescription}", result.CloseStatus, result.CloseStatusDescription);
                 await CloseAsync(connection, WebSocketCloseStatus.NormalClosure, "Closing").ConfigureAwait(false);
                 return false;
             }
@@ -626,6 +671,33 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
             _logger.LogDebug(ex, "Failed to close the WebSocket connection gracefully");
         }
     }
+
+    /// <summary>
+    /// Counts a failed attempt to connect and register, and picks the level to log it at: a warning for the first
+    /// failure since the agent was last registered, and then at most every <see cref="ConnectFailureWarningInterval"/>,
+    /// so that an unreachable server does not flood the console; debug otherwise.
+    /// </summary>
+    private LogLevel NextConnectFailureLevel()
+    {
+        long now = Environment.TickCount64;
+        bool isFirst = Interlocked.Increment(ref _connectFailures) == 1;
+        long lastWarningAt = Interlocked.Read(ref _lastConnectFailureWarningAt);
+        if (!isFirst && now - lastWarningAt < (long)ConnectFailureWarningInterval.TotalMilliseconds)
+        {
+            return LogLevel.Debug;
+        }
+
+        Interlocked.Exchange(ref _lastConnectFailureWarningAt, now);
+        return LogLevel.Warning;
+    }
+
+    /// <summary>
+    /// Whether the exception is a network failure, such as an unreachable server or a dropped connection, which is
+    /// expected from time to time and logged without its stack trace.
+    /// </summary>
+    private static bool IsConnectionFailure(Exception ex) =>
+        ex is WebSocketException or IOException or HttpRequestException or SocketException or TimeoutException
+            or OperationCanceledException;
 
     private void RaiseEvent(EventHandler? handler, string eventName)
     {

@@ -32,6 +32,9 @@ public sealed class StatsCollector
     // Completed once game globals (map, max players, players, convars) are initialized by the first map load
     private readonly TaskCompletionSource _mapLoaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly ConcurrentDictionary<int, long> _playerConnectTimes = new();
+    // The failures that have been logged with their level; a repeat is logged at the debug level, as the reports would
+    // otherwise log the same stack trace every interval
+    private readonly ConcurrentDictionary<string, byte> _loggedFailures = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Subscribes to the game events the stats are gathered from. Must be called on the main game thread.
@@ -81,7 +84,7 @@ public sealed class StatsCollector
     {
         await _mapLoaded.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
 
-        List<Action<ILogger>> failures = [];
+        List<Action> failures = [];
         ConnectPayload payload = await _game.RunOnGameThreadAsync(() => new ConnectPayload
         {
             AuthToken = _config.AuthToken,
@@ -112,12 +115,22 @@ public sealed class StatsCollector
     /// <summary>
     /// Logs the failures recorded while reading the game state, after the reads, so not on the game thread.
     /// </summary>
-    private void LogFailures(List<Action<ILogger>> failures)
+    private static void LogFailures(List<Action> failures)
     {
-        foreach (Action<ILogger> log in failures)
+        foreach (Action log in failures)
         {
-            log(_logger);
+            log();
         }
+    }
+
+    /// <summary>
+    /// Logs a failure at the given level the first time it happens, and at the debug level when it happens again.
+    /// </summary>
+    private void LogFailure(LogLevel level, Exception exception, string message)
+    {
+#pragma warning disable CA2254 // Every caller passes a constant message
+        _logger.Log(_loggedFailures.TryAdd(message, 0) ? level : LogLevel.Debug, exception, message);
+#pragma warning restore CA2254
     }
 
     /// <summary>
@@ -143,7 +156,7 @@ public sealed class StatsCollector
     /// </summary>
     public async Task<ReportPayload> GetReportPayload(CancellationToken cancellationToken = default)
     {
-        List<Action<ILogger>> failures = [];
+        List<Action> failures = [];
         ReportPayload payload = await _game.RunOnGameThreadAsync(() => new ReportPayload
         {
             MaxPlayersLimit = GetMaxPlayers(),
@@ -203,7 +216,7 @@ public sealed class StatsCollector
     /// <summary>
     /// Returns rcon_password while the panel manages RCON, otherwise null so that the password is not sent.
     /// </summary>
-    private string? ReadRconPassword(List<Action<ILogger>> failures)
+    private string? ReadRconPassword(List<Action> failures)
     {
         if (!_config.RconServerManagementEnabled)
         {
@@ -216,7 +229,7 @@ public sealed class StatsCollector
         }
         catch (Exception ex)
         {
-            failures.Add(logger => logger.LogWarning(ex, "Failed to read rcon_password"));
+            failures.Add(() => LogFailure(LogLevel.Warning, ex, "Failed to read rcon_password"));
             return null;
         }
     }
@@ -244,7 +257,7 @@ public sealed class StatsCollector
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to scan the downloaded workshop maps");
+            LogFailure(LogLevel.Warning, ex, "Failed to scan the downloaded workshop maps");
             return [];
         }
     }
@@ -295,7 +308,7 @@ public sealed class StatsCollector
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to read steam.inf");
+            LogFailure(LogLevel.Warning, ex, "Failed to read steam.inf");
         }
 
         return null;
@@ -304,7 +317,7 @@ public sealed class StatsCollector
     /// <summary>
     /// Retrieves the Metamod:Source version from its convar.
     /// </summary>
-    private string? GetMetamodVersion(List<Action<ILogger>> failures)
+    private string? GetMetamodVersion(List<Action> failures)
     {
         try
         {
@@ -316,7 +329,7 @@ public sealed class StatsCollector
         }
         catch (Exception ex)
         {
-            failures.Add(logger => logger.LogWarning(ex, "Failed to read metamod_version convar"));
+            failures.Add(() => LogFailure(LogLevel.Warning, ex, "Failed to read metamod_version convar"));
         }
 
         return null;
@@ -393,7 +406,7 @@ public sealed class StatsCollector
     /// <summary>
     /// Gets active player list including ping, connection time, nickname, steam ID, kills, assists, deaths, team CT/T.
     /// </summary>
-    private List<PlayerInfo> GetPlayersList(List<Action<ILogger>> failures)
+    private List<PlayerInfo> GetPlayersList(List<Action> failures)
     {
         try
         {
@@ -420,7 +433,7 @@ public sealed class StatsCollector
         }
         catch (Exception ex)
         {
-            failures.Add(logger => logger.LogError(ex, "Error while gathering player list"));
+            failures.Add(() => LogFailure(LogLevel.Error, ex, "Error while gathering player list"));
             return [];
         }
     }
@@ -428,7 +441,7 @@ public sealed class StatsCollector
     /// <summary>
     /// Gets loaded CounterStrikeSharp plugins and their versions.
     /// </summary>
-    private IReadOnlyList<PluginInfo> GetInstalledPlugins(List<Action<ILogger>> failures)
+    private IReadOnlyList<PluginInfo> GetInstalledPlugins(List<Action> failures)
     {
         try
         {
@@ -436,7 +449,7 @@ public sealed class StatsCollector
         }
         catch (Exception ex)
         {
-            failures.Add(logger => logger.LogWarning(ex, "Failed to query loaded plugins"));
+            failures.Add(() => LogFailure(LogLevel.Warning, ex, "Failed to query loaded plugins"));
             return [];
         }
     }

@@ -103,11 +103,16 @@ public sealed class PeriodicReportService : IDisposable
             }
         }, token);
         TimeSpan interval = TimeSpan.FromSeconds(_config.ReportIntervalSeconds);
+        _logger.LogDebug("Sending a report every {Seconds}s", interval.TotalSeconds);
         _timer = new Timer(state => _ = SendReportAsync(connection, baseline, version, token), null, interval, interval);
     }
 
     private void StopTimer()
     {
+        if (_timer != null)
+        {
+            _logger.LogDebug("Stopped sending reports");
+        }
         _timer?.Dispose();
         _timer = null;
         _sessionCancellation?.Cancel();
@@ -129,6 +134,7 @@ public sealed class PeriodicReportService : IDisposable
             // Skip a tick if collection or sending is still in progress; never queue a backlog.
             if (!await _collectionLock.WaitAsync(0, token).ConfigureAwait(false))
             {
+                _logger.LogDebug("Skipped a report: the previous one is still being collected or sent");
                 return;
             }
 
