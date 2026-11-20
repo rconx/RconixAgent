@@ -144,7 +144,7 @@ public sealed class AgentMessageTests
     public void MessageTypeCodesMatchTheProtocol(MessageType type, byte typeCode)
     {
         Assert.Equal(typeCode, (byte)type);
-        Assert.Equal(13, Enum.GetValues<MessageType>().Length);
+        Assert.Equal(14, Enum.GetValues<MessageType>().Length);
     }
 
     private static AgentMessage Message(string payload) => new(-1, MessageType.KickPlayer, Encoding.UTF8.GetBytes(payload));
