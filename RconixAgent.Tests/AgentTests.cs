@@ -39,19 +39,6 @@ public sealed class AgentTests : IDisposable
         _agent = new Agent(_game, _config, "1.2.3", _logger);
     }
 
-    [Theory]
-    [InlineData(AgentConfig.PlaceholderAuthToken)]
-    [InlineData("")]
-    public async Task AgentWithoutAnAuthTokenDoesNotConnect(string authToken)
-    {
-        _config.AuthToken = authToken;
-
-        _agent.Start();
-
-        await _server.AssertNoConnectionAsync(TimeSpan.FromSeconds(1));
-        _logger.AssertLogged(LogLevel.Error, "RconixAgent is not connected: no auth token configured.");
-    }
-
     [Fact]
     public async Task AgentRegistersWithTheStateOfTheGameServer()
     {

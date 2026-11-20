@@ -36,20 +36,12 @@ public sealed class Agent : IDisposable
         _logger = logger;
     }
 
+    /// <summary>
+    /// Starts the agent with a config that <see cref="AgentConfig.Validate"/> found valid.
+    /// </summary>
     public void Start()
     {
         _logger.LogInformation("Initializing RconixAgent (v{Version})...", _version);
-
-        if (!_config.IsAuthTokenConfigured)
-        {
-            _logger.LogError(
-                "RconixAgent is not connected: no auth token configured.\n" +
-                "Set up the agent:\n" +
-                "  1. Get an auth token for your server at https://rconix.gg\n" +
-                "  2. Paste it into the \"AuthToken\" field of addons/counterstrikesharp/configs/plugins/RconixAgent/RconixAgent.json\n" +
-                "  3. Run 'css_plugins reload RconixAgent' or restart the server");
-            return;
-        }
 
         // Initialize Services
         StatsCollector statsCollector = new StatsCollector(_game, _config, _version, _logger);

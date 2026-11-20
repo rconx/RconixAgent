@@ -22,7 +22,7 @@ public sealed class AgentConfigTests
     {
         AgentConfig config = Parse("""{"AuthToken":"token"}""");
 
-        Assert.Equal("ws://localhost:8080/cs2/cssharp", config.ServerUrl);
+        Assert.Equal("wss://agent.rconix.gg/cs2/cssharp", config.ServerUrl);
         Assert.Equal(60, config.ReportIntervalSeconds);
         Assert.True(config.RconServerManagementEnabled);
         Assert.Equal(["30m", "1h", "1d", "1w", "1mo", "permanent"], config.BanDurations);
@@ -42,10 +42,10 @@ public sealed class AgentConfigTests
     public void SettingsAreReadFromTheConfigFile()
     {
         AgentConfig config = Parse(
-            """{"AuthToken":"token","ServerUrl":"wss://agent.rconix.gg/cs2/cssharp","ReportIntervalSeconds":30,"RconServerManagementEnabled":false}""");
+            """{"AuthToken":"token","ServerUrl":"wss://fra.agent.rconix.gg/cs2/cssharp","ReportIntervalSeconds":30,"RconServerManagementEnabled":false}""");
 
         Assert.Equal("token", config.AuthToken);
-        Assert.Equal("wss://agent.rconix.gg/cs2/cssharp", config.ServerUrl);
+        Assert.Equal("wss://fra.agent.rconix.gg/cs2/cssharp", config.ServerUrl);
         Assert.Equal(30, config.ReportIntervalSeconds);
         Assert.False(config.RconServerManagementEnabled);
     }
@@ -139,6 +139,104 @@ public sealed class AgentConfigTests
 
         Assert.Equal(["@css/root", "@css/kick", "@css/ban"], config.GetRolePermissions("OWNER")!.Flags);
         Assert.Equal(75U, config.GetRolePermissions("ADMIN")!.Immunity);
+    }
+
+    [Fact]
+    public void ConfigWithTheAuthTokenSetAndDefaultsIsValid()
+    {
+        Assert.Empty(Parse("""{"AuthToken":"token"}""").Validate());
+    }
+
+    [Fact]
+    public void ConfigWithEverySettingSetIsValid()
+    {
+        AgentConfig config = Parse(
+            """{"AuthToken":"token","ServerUrl":"wss://agent.rconix.gg/cs2/cssharp","ReportIntervalSeconds":0,"Roles":{"MODERATOR":{"Flags":["@css/kick"],"Groups":["#css/moderators"],"Immunity":60}},"BanDurations":[" 1d6h ","permanent"],"BanReasons":["Aimbot"]}""");
+
+        Assert.Empty(config.Validate());
+    }
+
+    [Theory]
+    [InlineData(AgentConfig.PlaceholderAuthToken)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void ConfigWithoutTheAuthTokenIsInvalid(string authToken)
+    {
+        Assert.Equal(["AuthToken is not set: get an auth token for your server at https://rconix.gg"],
+            new AgentConfig { AuthToken = authToken }.Validate());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("agent.rconix.gg")]
+    [InlineData("https://agent.rconix.gg/cs2/cssharp")]
+    public void ConfigWithAServerUrlThatIsNotAWebSocketUrlIsInvalid(string serverUrl)
+    {
+        Assert.Equal([$"ServerUrl \"{serverUrl}\" is not a ws:// or wss:// URL"],
+            new AgentConfig { AuthToken = "token", ServerUrl = serverUrl }.Validate());
+    }
+
+    [Fact]
+    public void ConfigWithANegativeReportIntervalIsInvalid()
+    {
+        Assert.Equal(["ReportIntervalSeconds is -1: it must be 0 (reporting disabled) or more"],
+            new AgentConfig { AuthToken = "token", ReportIntervalSeconds = -1 }.Validate());
+    }
+
+    [Fact]
+    public void RolesMaySetOnlySomeOfTheirPermissions()
+    {
+        AgentConfig config = Parse(
+            """{"AuthToken":"token","Roles":{"ADMIN":{"Flags":["@css/kick"]},"MODERATOR":{"Groups":["#css/moderators"]},"VIEWER":{"Immunity":5},"STREAMER":{}}}""");
+
+        Assert.Empty(config.Validate());
+    }
+
+    [Fact]
+    public void ConfigWithInvalidRolesIsInvalid()
+    {
+        AgentConfig config = Parse(
+            """{"AuthToken":"token","Roles":{"ADMIN":{"Flags":["css/kick","@"],"Groups":["css/admins"]},"MODERATOR":null,"VIEWER":{"Flags":null,"Groups":null},"":{}}}""");
+
+        Assert.Equal(
+            [
+                "Roles.ADMIN.Flags has \"css/kick\": a flag starts with @, e.g. @css/kick",
+                "Roles.ADMIN.Flags has \"@\": a flag starts with @, e.g. @css/kick",
+                "Roles.ADMIN.Groups has \"css/admins\": a group starts with #, e.g. #css/admin",
+                "Roles.MODERATOR has no permissions: remove it to keep the role's default permissions",
+                "Roles.VIEWER.Flags must be a list, e.g. [\"@css/kick\"]",
+                "Roles.VIEWER.Groups must be a list, e.g. [\"#css/admin\"]",
+                "Roles has a role without a name"
+            ],
+            config.Validate());
+    }
+
+    [Fact]
+    public void ConfigWithInvalidBanDurationsOrReasonsIsInvalid()
+    {
+        AgentConfig config = new()
+        {
+            AuthToken = "token",
+            BanDurations = ["forever", " 1d ", "0m"],
+            BanReasons = ["  ", new string('é', 65), " Wallhack "]
+        };
+
+        Assert.Equal(
+            [
+                "BanDurations has \"forever\": use e.g. 30m, 12h, 7d, 2w, 1mo, 1d6h or permanent",
+                "BanDurations has \"0m\": use e.g. 30m, 12h, 7d, 2w, 1mo, 1d6h or permanent",
+                "BanReasons has \"  \": a reason must be 1 to 128 bytes long",
+                $"BanReasons has \"{new string('é', 65)}\": a reason must be 1 to 128 bytes long"
+            ],
+            config.Validate());
+    }
+
+    [Fact]
+    public void EveryInvalidSettingIsReported()
+    {
+        AgentConfig config = new() { ServerUrl = "localhost", ReportIntervalSeconds = -5, BanReasons = [""] };
+
+        Assert.Equal(4, config.Validate().Count);
     }
 
     private static AgentConfig Parse(string json)

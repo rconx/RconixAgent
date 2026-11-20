@@ -1,6 +1,7 @@
+using System.Text;
 using System.Text.Json.Serialization;
 using CounterStrikeSharp.API.Core;
-using RconixAgent.Protocol.Models;
+using RconixAgent.Commands;
 
 namespace RconixAgent.Config;
 
@@ -66,7 +67,7 @@ public class AgentConfig : BasePluginConfig
     [JsonIgnore]
     public string ServerUrl
     {
-        get => ServerUrlOverride ?? "ws://localhost:8080/cs2/cssharp";
+        get => ServerUrlOverride ?? "wss://agent.rconix.gg/cs2/cssharp";
         set => ServerUrlOverride = value;
     }
 
@@ -110,4 +111,89 @@ public class AgentConfig : BasePluginConfig
     [JsonIgnore]
     public bool IsAuthTokenConfigured =>
         !string.IsNullOrWhiteSpace(AuthToken) && !string.Equals(AuthToken, PlaceholderAuthToken, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Describes every invalid setting; the agent starts only with a config that has none.
+    /// </summary>
+    public IReadOnlyList<string> Validate()
+    {
+        List<string> errors = [];
+
+        if (!IsAuthTokenConfigured)
+        {
+            errors.Add("AuthToken is not set: get an auth token for your server at https://rconix.gg");
+        }
+
+        if (!Uri.TryCreate(ServerUrl, UriKind.Absolute, out Uri? serverUri) || (!string.Equals(serverUri.Scheme, Uri.UriSchemeWs, StringComparison.Ordinal) && !string.Equals(serverUri.Scheme, Uri.UriSchemeWss, StringComparison.Ordinal)))
+        {
+            errors.Add($"ServerUrl \"{ServerUrl}\" is not a ws:// or wss:// URL");
+        }
+
+        if (ReportIntervalSeconds < 0)
+        {
+            errors.Add($"ReportIntervalSeconds is {ReportIntervalSeconds}: it must be 0 (reporting disabled) or more");
+        }
+
+        foreach ((string role, RolePermissions? permissions) in RolesOverride ?? new Dictionary<string, RolePermissions>(StringComparer.Ordinal))
+        {
+            ValidateRole(role, permissions, errors);
+        }
+
+        foreach (string? duration in BanDurations)
+        {
+            if (duration == null || !AdminCommands.TryParseDuration(duration.Trim(), out _))
+            {
+                errors.Add($"BanDurations has \"{duration}\": use e.g. 30m, 12h, 7d, 2w, 1mo, 1d6h or permanent");
+            }
+        }
+
+        foreach (string? reason in BanReasons)
+        {
+            string trimmed = reason?.Trim() ?? "";
+            if (trimmed.Length == 0 || Encoding.UTF8.GetByteCount(trimmed) > AdminCommands.MaxBanReasonBytes)
+            {
+                errors.Add($"BanReasons has \"{reason}\": a reason must be 1 to {AdminCommands.MaxBanReasonBytes} bytes long");
+            }
+        }
+
+        return errors;
+    }
+
+    private static void ValidateRole(string role, RolePermissions? permissions, List<string> errors)
+    {
+        if (string.IsNullOrWhiteSpace(role))
+        {
+            errors.Add("Roles has a role without a name");
+        }
+        if (permissions == null)
+        {
+            errors.Add($"Roles.{role} has no permissions: remove it to keep the role's default permissions");
+            return;
+        }
+
+        // System.Text.Json leaves the lists null when the config file sets them to null
+        if (permissions.Flags == null)
+        {
+            errors.Add($"Roles.{role}.Flags must be a list, e.g. [\"@css/kick\"]");
+        }
+        else
+        {
+            foreach (string? flag in permissions.Flags.Where(flag => flag == null || flag.Length < 2 || flag[0] != '@'))
+            {
+                errors.Add($"Roles.{role}.Flags has \"{flag}\": a flag starts with @, e.g. @css/kick");
+            }
+        }
+
+        if (permissions.Groups == null)
+        {
+            errors.Add($"Roles.{role}.Groups must be a list, e.g. [\"#css/admin\"]");
+        }
+        else
+        {
+            foreach (string? group in permissions.Groups.Where(group => group == null || group.Length < 2 || group[0] != '#'))
+            {
+                errors.Add($"Roles.{role}.Groups has \"{group}\": a group starts with #, e.g. #css/admin");
+            }
+        }
+    }
 }

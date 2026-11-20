@@ -1,4 +1,5 @@
 using CounterStrikeSharp.API.Core;
+using Microsoft.Extensions.Logging;
 using RconixAgent.Config;
 using RconixAgent.Game;
 using RconixAgent.Protocol.Models;
@@ -23,6 +24,19 @@ public class RconixAgentPlugin : BasePlugin, IPluginConfig<AgentConfig>
 
     public override void Load(bool hotReload)
     {
+        IReadOnlyList<string> configErrors = Config.Validate();
+        if (configErrors.Count > 0)
+        {
+            Logger.LogError(
+                "RconixAgent is not started: the config is invalid.\n" +
+                "  - {Errors}\n" +
+                "Fix addons/counterstrikesharp/configs/plugins/RconixAgent/RconixAgent.json, then run 'css_plugins reload RconixAgent' or restart the server",
+                string.Join("\n  - ", configErrors));
+            // Stops the launch: css_plugins list then shows the plugin as unloaded, with this termination reason
+            TerminateSelf($"Invalid config: {string.Join("; ", configErrors)}");
+            return;
+        }
+
         _agent = new Agent(new CounterStrikeSharpGameServer(this), Config, ModuleVersion, Logger);
         _agent.Start();
     }
