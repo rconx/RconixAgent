@@ -87,8 +87,8 @@ public sealed class AdminCommandsTests : IDisposable
         _ = _commands.OnKick(Command(Admin, ""));
         _ = _commands.OnBan(Command(Admin, "TargetPlayer 10x"));
 
-        Assert.Contains("[Rconix] Использование: css_kick <ник|steamid64>", _replies);
-        Assert.Contains(_replies, r => r.StartsWith("[Rconix] Неверный срок «10x». Использование: css_ban <ник|steamid64>",
+        Assert.Contains("[Rconix] Использование: css_kick <ник|steamid>", _replies);
+        Assert.Contains(_replies, r => r.StartsWith("[Rconix] Неверный срок «10x». Использование: css_ban <ник|steamid>",
             StringComparison.Ordinal));
     }
 
@@ -103,7 +103,7 @@ public sealed class AdminCommandsTests : IDisposable
         _ = _commands.OnKick(Command(target, "AdminPlayer"));
 
         Assert.Equal(
-            ["[Rconix] Использование: css_kick <ник|steamid64>", "[Rconix] You do not have permission to use this command."],
+            ["[Rconix] Использование: css_kick <ник|steamid>", "[Rconix] You do not have permission to use this command."],
             _replies);
     }
 
@@ -355,7 +355,7 @@ public sealed class AdminCommandsTests : IDisposable
         _ = _commands.OnBan(Command(Admin, args));
 
         Assert.Empty(_requests.Sent);
-        Assert.Contains(_replies, r => r.StartsWith("[Rconix] Usage: css_ban <nickname|steamid64> <duration|permanent> [reason]",
+        Assert.Contains(_replies, r => r.StartsWith("[Rconix] Usage: css_ban <nickname|steamid> <duration|permanent> [reason]",
             StringComparison.Ordinal));
     }
 
@@ -386,7 +386,7 @@ public sealed class AdminCommandsTests : IDisposable
         _ = _commands.OnKick(Command(Admin, args));
 
         Assert.Empty(_requests.Sent);
-        Assert.Contains("[Rconix] Usage: css_kick <nickname|steamid64>", _replies);
+        Assert.Contains("[Rconix] Usage: css_kick <nickname|steamid>", _replies);
     }
 
     [Fact]
@@ -398,8 +398,8 @@ public sealed class AdminCommandsTests : IDisposable
         _ = _commands.OnBan(new GameCommand(Admin, "", Record, IsChat: true));
 
         Assert.Equal(
-            ["[Rconix] Usage: !kick <nickname|steamid64>",
-             "[Rconix] Usage: !ban <nickname|steamid64> <duration|permanent> [reason]. Duration: e.g. 30m, 12h, 7d, 2w, 1mo or 1d6h"],
+            ["[Rconix] Usage: !kick <nickname|steamid>",
+             "[Rconix] Usage: !ban <nickname|steamid> <duration|permanent> [reason]. Duration: e.g. 30m, 12h, 7d, 2w, 1mo or 1d6h"],
             _replies);
     }
 
@@ -719,9 +719,37 @@ public sealed class AdminCommandsTests : IDisposable
     [InlineData("765611980000030990", false)]
     [InlineData("+7656119800000309", false)]
     [InlineData("TargetPlayer", false)]
+    [InlineData("STEAM_0:1:19868685", true)]
+    [InlineData("[U:1:39737371]", true)]
+    [InlineData("39737371", false)]
+    [InlineData("0", false)]
+    [InlineData("4294967296", false)]
+    [InlineData("STEAM_0:0:0", false)]
+    [InlineData("STEAM_0:2:19868685", false)]
+    [InlineData("STEAM_2:1:19868685", false)]
+    [InlineData("STEAM_0:1", false)]
+    [InlineData("STEAM_0:1:2147483648", false)]
+    [InlineData("[U:1:39737371", false)]
+    [InlineData("[U:2:39737371]", false)]
+    [InlineData("[G:1:39737371]", false)]
+    [InlineData("[U:1:4294967296]", false)]
     public void SteamIdsAreRecognized(string text, bool isSteamId)
     {
         Assert.Equal(isSteamId, AdminCommands.TryParseSteamId(text, out _));
+    }
+
+    [Theory]
+    [InlineData("76561198000003099")]
+    [InlineData("STEAM_0:1:19868685")]
+    [InlineData("STEAM_1:1:19868685")]
+    [InlineData("steam_0:1:19868685")]
+    [InlineData("[U:1:39737371]")]
+    [InlineData("U:1:39737371")]
+    [InlineData("[u:1:39737371]")]
+    public void SteamIdsAreConvertedToSteamId64(string text)
+    {
+        Assert.True(AdminCommands.TryParseSteamId(text, out ulong steamId));
+        Assert.Equal(76561198000003099UL, steamId);
     }
 
     [Theory]

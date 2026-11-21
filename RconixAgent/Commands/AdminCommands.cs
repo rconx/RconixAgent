@@ -181,15 +181,69 @@ public sealed class AdminCommands
     }
 
     /// <summary>
-    /// Parses the SteamID64 of an individual Steam account: 17 digits, above the base of individual accounts.
+    /// Parses the Steam ID of an individual Steam account into its SteamID64. Accepts a SteamID64 (17 digits, above
+    /// the base of individual accounts), a SteamID (STEAM_X:Y:Z) or a SteamID3 ([U:1:N], brackets optional). A bare
+    /// account ID (SteamID32) is not accepted, as a ban by it is easily mistaken for one by a numeric nickname.
     /// </summary>
     internal static bool TryParseSteamId(string text, out ulong steamId)
     {
-        return ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out steamId) &&
-               text.Length == 17 &&
-               steamId > IndividualAccountBase &&
-               steamId - IndividualAccountBase <= uint.MaxValue;
+        steamId = 0;
+        text = text.Trim();
+
+        uint accountId;
+        if (text.StartsWith("STEAM_", StringComparison.OrdinalIgnoreCase))
+        {
+            // STEAM_X:Y:Z, where X is the universe (0 or 1 for the public one), Y the low bit and Z the rest of the account ID
+            string[] parts = text["STEAM_".Length..].Split(':');
+            if (parts.Length != 3 ||
+                (parts[0] != "0" && parts[0] != "1") ||
+                (parts[1] != "0" && parts[1] != "1") ||
+                !TryParseNumber(parts[2], out ulong high) ||
+                high > uint.MaxValue >> 1)
+            {
+                return false;
+            }
+            accountId = (uint)(high << 1 | (parts[1] == "1" ? 1UL : 0UL));
+        }
+        else if (text.StartsWith("[U:", StringComparison.OrdinalIgnoreCase) ||
+                 text.StartsWith("U:", StringComparison.OrdinalIgnoreCase))
+        {
+            // [U:1:N], where 1 is the public universe and N the account ID
+            string inner = text;
+            if (inner.StartsWith('['))
+            {
+                if (!inner.EndsWith(']'))
+                {
+                    return false;
+                }
+                inner = inner[1..^1];
+            }
+            string[] parts = inner.Split(':');
+            if (parts.Length != 3 || parts[1] != "1" || !TryParseNumber(parts[2], out ulong id) || id > uint.MaxValue)
+            {
+                return false;
+            }
+            accountId = (uint)id;
+        }
+        else
+        {
+            // SteamID64
+            return TryParseNumber(text, out steamId) &&
+                   text.Length == 17 &&
+                   steamId > IndividualAccountBase &&
+                   steamId - IndividualAccountBase <= uint.MaxValue;
+        }
+
+        if (accountId == 0)
+        {
+            return false;
+        }
+        steamId = IndividualAccountBase + accountId;
+        return true;
     }
+
+    private static bool TryParseNumber(string text, out ulong number) =>
+        ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out number);
 
     /// <summary>
     /// Parses a ban duration: "permanent", which is 0, or one or more numbers each followed by a unit, s, m, h, d, w or
