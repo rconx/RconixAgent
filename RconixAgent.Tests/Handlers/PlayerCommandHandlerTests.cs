@@ -27,6 +27,7 @@ public sealed class PlayerCommandHandlerTests : IDisposable
     private readonly IGameServer _game;
     private readonly FakeLogger _logger = new();
     private readonly PlayerRoleManager _roleManager = new(new AgentConfig());
+    private readonly BannedPlayersCache _bannedPlayers = new(10);
     private readonly TestConnection _connection = new();
     private readonly PlayerCommandHandler _handler;
     private readonly List<string> _gameCallsOffTheGameThread = [];
@@ -37,7 +38,7 @@ public sealed class PlayerCommandHandlerTests : IDisposable
         _game.When(game => game.FindPlayer(Arg.Any<ulong>())).Do(_ => RecordGameCall(nameof(IGameServer.FindPlayer)));
         _game.When(game => game.KickPlayer(Arg.Any<int>(), Arg.Any<NetworkDisconnectionReason>()))
             .Do(_ => RecordGameCall(nameof(IGameServer.KickPlayer)));
-        _handler = new PlayerCommandHandler(_game, _roleManager, _logger);
+        _handler = new PlayerCommandHandler(_game, _roleManager, _bannedPlayers, _logger);
     }
 
     [Theory]
@@ -79,6 +80,42 @@ public sealed class PlayerCommandHandlerTests : IDisposable
         _game.DidNotReceiveWithAnyArgs().KickPlayer(default, default);
         Assert.Empty(_gameCallsOffTheGameThread);
         _logger.AssertLogged(LogLevel.Warning, $"Cannot kick player {SteamId}: player is not on the server");
+    }
+
+    [Fact]
+    public void BanIsRememberedUntilItExpiresEvenIfThePlayerIsNotOnTheServer()
+    {
+        long expiresAt = DateTimeOffset.UtcNow.AddDays(1).ToUnixTimeMilliseconds();
+
+        _handler.HandleKickPlayer(_connection, Message(MessageType.KickPlayer, $$"""{"steam_id":{{SteamId}},"reason":"BANNED","expires_at":{{expiresAt}}}"""));
+
+        Assert.True(_bannedPlayers.IsBanned(SteamId));
+    }
+
+    [Fact]
+    public void PermanentBanIsRemembered()
+    {
+        _handler.HandleKickPlayer(_connection, Message(MessageType.KickPlayer, $$"""{"steam_id":{{SteamId}},"reason":"BANNED","expires_at":null}"""));
+
+        Assert.True(_bannedPlayers.IsBanned(SteamId));
+    }
+
+    [Fact]
+    public void ExpiredBanIsNotRemembered()
+    {
+        long expiresAt = DateTimeOffset.UtcNow.AddMinutes(-1).ToUnixTimeMilliseconds();
+
+        _handler.HandleKickPlayer(_connection, Message(MessageType.KickPlayer, $$"""{"steam_id":{{SteamId}},"reason":"BANNED","expires_at":{{expiresAt}}}"""));
+
+        Assert.False(_bannedPlayers.IsBanned(SteamId));
+    }
+
+    [Fact]
+    public void KickIsNotRememberedAsABan()
+    {
+        _handler.HandleKickPlayer(_connection, Message(MessageType.KickPlayer, $$"""{"steam_id":{{SteamId}},"reason":"KICKED"}"""));
+
+        Assert.False(_bannedPlayers.IsBanned(SteamId));
     }
 
     [Theory]

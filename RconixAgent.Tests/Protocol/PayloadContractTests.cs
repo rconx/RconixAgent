@@ -232,6 +232,15 @@ public sealed class PayloadContractTests
     }
 
     [Theory]
+    [InlineData("""{"steam_id":76561198000000001,"reason":"BANNED","expires_at":1792300000000}""", 1792300000000L)]
+    [InlineData("""{"steam_id":76561198000000001,"reason":"BANNED","expires_at":null}""", null)]
+    [InlineData("""{"steam_id":76561198000000001,"reason":"KICKED"}""", null)]
+    public void KickPlayerRequestReadsWhenTheBanExpires(string json, long? expiresAt)
+    {
+        Assert.Equal(expiresAt, Read<KickPlayerRequest>(json)?.ExpiresAt);
+    }
+
+    [Theory]
     [InlineData("""{"steam_id":76561198000000001,"role":"MODERATOR"}""", "MODERATOR")]
     [InlineData("""{"steam_id":76561198000000001,"role":null}""", null)]
     public void GrantRoleRequestKeepsTheRoleAsSent(string json, string? role)

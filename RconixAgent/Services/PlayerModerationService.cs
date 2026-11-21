@@ -37,12 +37,15 @@ public sealed class PlayerModerationService
 
     private readonly IGameServer _game;
     private readonly IAgentRequestSender _requests;
+    private readonly BannedPlayersCache _bannedPlayers;
     private readonly ILogger _logger;
 
-    public PlayerModerationService(IGameServer game, IAgentRequestSender requests, ILogger logger)
+    public PlayerModerationService(IGameServer game, IAgentRequestSender requests, BannedPlayersCache bannedPlayers,
+        ILogger logger)
     {
         _game = game;
         _requests = requests;
+        _bannedPlayers = bannedPlayers;
         _logger = logger;
     }
 
@@ -182,6 +185,8 @@ public sealed class PlayerModerationService
                 Notify(callerSteamId, BanErrorMessage(response.Error), name);
                 return;
             }
+
+            _bannedPlayers.Add(request.SteamId, response.ExpiresAt);
 
             bool permanent = request.DurationSeconds <= 0;
             string banned = permanent ? Messages.BannedPermanently : Messages.Banned;

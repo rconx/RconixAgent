@@ -49,7 +49,9 @@ public sealed class Agent : IDisposable
         // Initialize WebSocket Client; only the game-state reads of the CONNECT payload run on the main game thread, on the next world update (including during hibernation)
         _wsClient = new AgentWebSocketClient(_config, statsCollector.GetConnectPayload, _logger);
         _roleManager = new PlayerRoleManager(_config);
-        PlayerCommandHandler playerCommandHandler = new PlayerCommandHandler(_game, _roleManager, _logger);
+        // Bans the server reports are remembered, so banned players who join again are kicked without asking it
+        BannedPlayersCache bannedPlayers = new BannedPlayersCache(_config.BannedPlayersCacheSize);
+        PlayerCommandHandler playerCommandHandler = new PlayerCommandHandler(_game, _roleManager, bannedPlayers, _logger);
         RconCommandHandler rconCommandHandler = new RconCommandHandler(_config, _game, _logger);
         MapCommandHandler mapCommandHandler = new MapCommandHandler(_game, _logger);
         MessageDispatcher messageDispatcher = new MessageDispatcher(playerCommandHandler, rconCommandHandler, mapCommandHandler, _logger);
@@ -58,10 +60,10 @@ public sealed class Agent : IDisposable
         _wsClient.Disconnected += OnDisconnected;
 
         // Hook Player Connect, Disconnect & Chat Events; disconnecting players lose the role granted to them
-        new PlayerEventHandler(_game, statsCollector, _wsClient, _roleManager, _logger).Register();
+        new PlayerEventHandler(_game, statsCollector, _wsClient, _roleManager, bannedPlayers, _logger).Register();
 
         // Register the admin kick and ban commands; the agent server approves each kick and ban before it is applied
-        PlayerModerationService moderation = new PlayerModerationService(_game, _wsClient, _logger);
+        PlayerModerationService moderation = new PlayerModerationService(_game, _wsClient, bannedPlayers, _logger);
         new AdminCommands(_game, moderation).Register();
 
         // Register the admin menu, which kicks and bans through the same service

@@ -28,6 +28,25 @@ public sealed class AgentConfigTests
         Assert.True(config.RconServerManagementEnabled);
         Assert.Equal(["30m", "1h", "1d", "1w", "1mo", "permanent"], config.BanDurations);
         Assert.Equal(["Cheating", "Griefing", "Toxic behavior", "Spam"], config.BanReasons);
+        Assert.Equal(1000, config.BannedPlayersCacheSize);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(50)]
+    public void BannedPlayersCacheSizeIsReadFromTheConfigFile(int size)
+    {
+        AgentConfig config = Parse($$"""{"AuthToken":"token","BannedPlayersCacheSize":{{size}}}""");
+
+        Assert.Equal(size, config.BannedPlayersCacheSize);
+        Assert.Empty(config.Validate());
+    }
+
+    [Fact]
+    public void NegativeBannedPlayersCacheSizeIsAConfigError()
+    {
+        Assert.Equal(["BannedPlayersCacheSize is -1: it must be 0 (cache disabled) or more"],
+            new AgentConfig { AuthToken = "token", BannedPlayersCacheSize = -1 }.Validate());
     }
 
     [Fact]

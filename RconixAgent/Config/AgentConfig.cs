@@ -81,6 +81,14 @@ public class AgentConfig : BasePluginConfig
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LogLevelOverride { get; set; }
 
+    /// <summary>
+    /// The most bans the agent remembers, to kick a banned player who joins again right away, without asking Rconix;
+    /// 0 disables this. Each ban is remembered for at most 5 minutes.
+    /// </summary>
+    [JsonPropertyName("BannedPlayersCacheSize")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? BannedPlayersCacheSizeOverride { get; set; }
+
     [JsonIgnore]
     public string ServerUrl
     {
@@ -114,6 +122,13 @@ public class AgentConfig : BasePluginConfig
     {
         get => BanReasonsOverride ?? DefaultBanReasons;
         set => BanReasonsOverride = value;
+    }
+
+    [JsonIgnore]
+    public int BannedPlayersCacheSize
+    {
+        get => BannedPlayersCacheSizeOverride ?? 1000;
+        set => BannedPlayersCacheSizeOverride = value;
     }
 
     /// <summary>
@@ -161,6 +176,11 @@ public class AgentConfig : BasePluginConfig
         if (ReportIntervalSeconds != 0 && ReportIntervalSeconds <= MinReportIntervalSecondsExclusive)
         {
             errors.Add($"ReportIntervalSeconds is {ReportIntervalSeconds}: it must be 0 (reporting disabled) or more than {MinReportIntervalSecondsExclusive}");
+        }
+
+        if (BannedPlayersCacheSize < 0)
+        {
+            errors.Add($"BannedPlayersCacheSize is {BannedPlayersCacheSize}: it must be 0 (cache disabled) or more");
         }
 
         if (LogLevelOverride != null && !TryParseLogLevel(LogLevelOverride, out _))

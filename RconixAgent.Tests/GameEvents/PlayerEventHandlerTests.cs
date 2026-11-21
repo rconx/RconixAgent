@@ -1,6 +1,7 @@
 using CounterStrikeSharp.API.Modules.Admin;
 using CounterStrikeSharp.API.Modules.Entities;
 using CounterStrikeSharp.API.Modules.Utils;
+using CounterStrikeSharp.API.ValveConstants.Protobuf;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Testing;
@@ -23,6 +24,7 @@ public sealed class PlayerEventHandlerTests : IAsyncLifetime, IDisposable
     private readonly GameThread _gameThread = new();
     private readonly IGameServer _game;
     private readonly PlayerRoleManager _roleManager = new(new AgentConfig());
+    private readonly BannedPlayersCache _bannedPlayers = new(10);
     private readonly FakeLogger _logger = new();
     private readonly StatsCollector _statsCollector;
     private RegisteredClient _agent = null!;
@@ -36,7 +38,7 @@ public sealed class PlayerEventHandlerTests : IAsyncLifetime, IDisposable
     public async Task InitializeAsync()
     {
         _agent = await RegisteredClient.StartAsync();
-        new PlayerEventHandler(_game, _statsCollector, _agent.Client, _roleManager, _logger).Register();
+        new PlayerEventHandler(_game, _statsCollector, _agent.Client, _roleManager, _bannedPlayers, _logger).Register();
     }
 
     [Fact]
@@ -130,6 +132,47 @@ public sealed class PlayerEventHandlerTests : IAsyncLifetime, IDisposable
         await _agent.Connection.ReceiveAsync(MessageType.PlayerDisconnect);
         Assert.NotNull(AdminManager.GetPlayerAdminData(Player));
         Assert.Equal(0, _logger.Collector.Count);
+    }
+
+    [Fact]
+    public async Task BannedPlayerIsKickedOnConnectWithoutReportingTheirConnectOrDisconnect()
+    {
+        _bannedPlayers.Add(SteamId, DateTimeOffset.UtcNow.AddDays(1).ToUnixTimeMilliseconds());
+        GamePlayer player = TestGameServer.Player(slot: 3, steamId: SteamId);
+
+        _game.PlayerConnected += Raise.EventWith(new PlayerConnectedEventArgs(player));
+        _game.PlayerDisconnected += Raise.EventWith(new PlayerDisconnectedEventArgs(player, 3, 41));
+
+        _game.Received(1).KickPlayer(3, NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKBANADDED);
+        await _agent.AssertNothingSentAsync();
+        _logger.AssertLogged(LogLevel.Information, $"Kicked banned player {SteamId} on connect");
+    }
+
+    [Fact]
+    public async Task PlayerWhoseBanHasExpiredIsReported()
+    {
+        _bannedPlayers.Add(SteamId, DateTimeOffset.UtcNow.AddMilliseconds(50).ToUnixTimeMilliseconds());
+        await Task.Delay(100);
+
+        _game.PlayerConnected += Raise.EventWith(new PlayerConnectedEventArgs(TestGameServer.Player(slot: 3, steamId: SteamId)));
+
+        await _agent.Connection.ReceiveAsync(MessageType.PlayerConnect);
+        _game.DidNotReceiveWithAnyArgs().KickPlayer(default, default);
+    }
+
+    [Fact]
+    public async Task NextPlayerInTheSlotOfAKickedBannedPlayerIsReported()
+    {
+        _bannedPlayers.Add(SteamId, expiresAt: null);
+        _game.PlayerConnected += Raise.EventWith(new PlayerConnectedEventArgs(TestGameServer.Player(slot: 3, steamId: SteamId)));
+
+        // The disconnect of the banned player was missed; the next player in the slot is reported as usual
+        GamePlayer next = TestGameServer.Player(slot: 3, steamId: SteamId + 1);
+        _game.PlayerConnected += Raise.EventWith(new PlayerConnectedEventArgs(next));
+        _game.PlayerDisconnected += Raise.EventWith(new PlayerDisconnectedEventArgs(next, 3, 2));
+
+        await _agent.Connection.ReceiveAsync(MessageType.PlayerConnect);
+        await _agent.Connection.ReceiveAsync(MessageType.PlayerDisconnect);
     }
 
     [Theory]

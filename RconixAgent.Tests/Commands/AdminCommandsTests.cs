@@ -28,6 +28,7 @@ public sealed class AdminCommandsTests : IDisposable
     private readonly GameThread _gameThread = new();
     private readonly IGameServer _game;
     private readonly FakeRequestSender _requests = new();
+    private readonly BannedPlayersCache _bannedPlayers = new(10);
     private readonly PlayerModerationService _moderation;
     private readonly AdminCommands _commands;
     private readonly List<string> _replies = [];
@@ -40,7 +41,7 @@ public sealed class AdminCommandsTests : IDisposable
         _game.FindPlayer(Arg.Any<ulong>()).Returns(call => _players.Find(p => p.SteamId == call.Arg<ulong>()));
         _game.HasPermission(AdminSteamId, Arg.Any<string>()).Returns(true);
         _game.CanTarget(Arg.Any<ulong>(), Arg.Any<ulong>()).Returns(true);
-        _moderation = new PlayerModerationService(_game, _requests, new FakeLogger());
+        _moderation = new PlayerModerationService(_game, _requests, _bannedPlayers, new FakeLogger());
         _commands = new AdminCommands(_game, _moderation);
         _gameThread.StartWorldUpdates();
     }
@@ -266,6 +267,29 @@ public sealed class AdminCommandsTests : IDisposable
     }
 
     [Fact]
+    public async Task ApprovedBanIsRememberedUntilItExpires()
+    {
+        AddPlayers();
+        long expiresAt = DateTimeOffset.UtcNow.AddDays(1).ToUnixTimeMilliseconds();
+        _requests.Respond(new AdminBanPlayerResponse { Success = true, ExpiresAt = expiresAt });
+
+        await _commands.OnBan(Command(Admin, "TargetPlayer 1d"));
+
+        Assert.True(_bannedPlayers.IsBanned(TargetSteamId));
+    }
+
+    [Fact]
+    public async Task RefusedBanIsNotRemembered()
+    {
+        AddPlayers();
+        _requests.Respond(new AdminBanPlayerResponse { Success = false, Error = BanPlayerError.AlreadyBanned });
+
+        await _commands.OnBan(Command(Admin, "TargetPlayer 1h"));
+
+        Assert.False(_bannedPlayers.IsBanned(TargetSteamId));
+    }
+
+    [Fact]
     public async Task PermanentBanWithoutAReason()
     {
         AddPlayers();
@@ -277,6 +301,7 @@ public sealed class AdminCommandsTests : IDisposable
         Assert.Equal(0, request.DurationSeconds);
         Assert.Null(request.Reason);
         await WaitForChatAsync(1, $"Banned TargetPlayer ({TargetSteamId}) permanently.");
+        Assert.True(_bannedPlayers.IsBanned(TargetSteamId));
     }
 
     [Theory]

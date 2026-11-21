@@ -456,7 +456,7 @@ public sealed class AdminMenuTests : IDisposable
     }
 
     private AdminMenu CreateAdminMenu(AgentConfig config) =>
-        new(_game, new PlayerModerationService(_game, _requests, _logger), _menus, config, _logger);
+        new(_game, new PlayerModerationService(_game, _requests, new BannedPlayersCache(0), _logger), _menus, config, _logger);
 
     private bool Chat(string message) => _chat!(AdminSlot, message);
 

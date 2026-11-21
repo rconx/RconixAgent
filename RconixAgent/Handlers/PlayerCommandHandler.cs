@@ -17,12 +17,15 @@ public sealed class PlayerCommandHandler
 {
     private readonly IGameServer _game;
     private readonly PlayerRoleManager _roleManager;
+    private readonly BannedPlayersCache _bannedPlayers;
     private readonly ILogger _logger;
 
-    public PlayerCommandHandler(IGameServer game, PlayerRoleManager roleManager, ILogger logger)
+    public PlayerCommandHandler(IGameServer game, PlayerRoleManager roleManager, BannedPlayersCache bannedPlayers,
+        ILogger logger)
     {
         _game = game;
         _roleManager = roleManager;
+        _bannedPlayers = bannedPlayers;
         _logger = logger;
     }
 
@@ -38,6 +41,13 @@ public sealed class PlayerCommandHandler
         ulong steamId = req.SteamId;
         string? reason = req.Reason;
         NetworkDisconnectionReason? disconnectionReason = ToDisconnectionReason(reason);
+
+        // The server has banned the player whether or not they are still here, so the ban is remembered either way
+        if (string.Equals(reason, KickReason.BANNED, StringComparison.Ordinal))
+        {
+            _bannedPlayers.Add(steamId, req.ExpiresAt);
+        }
+
         _game.RunOnGameThread(() =>
         {
             if (!connection.IsActive)
