@@ -3,6 +3,7 @@ using System.Text;
 using CounterStrikeSharp.API;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Game;
+using RconixAgent.Localization;
 using RconixAgent.Utils;
 
 namespace RconixAgent.Menus;
@@ -239,12 +240,15 @@ public sealed class MenuManager : IDisposable
 
     private void Render(int slot, Session session)
     {
-        session.Html = ToHtml(session.Screens.Peek());
+        session.Html = ToHtml(session.Screens.Peek(), _game, slot);
         _game.SetMovementFrozen(slot, true);
         _game.PrintToCenterHtml(slot, session.Html);
     }
 
-    internal static string ToHtml(Screen screen)
+    /// <summary>
+    /// Renders the screen, with the texts of the menu itself in the player's language.
+    /// </summary>
+    internal static string ToHtml(Screen screen, IGameServer game, int slot)
     {
         Menu menu = screen.Menu;
         StringBuilder html = new();
@@ -260,7 +264,7 @@ public sealed class MenuManager : IDisposable
         int count = menu.Items.Count;
         if (count == 0)
         {
-            AppendLine(html, "fontSize-sm", HintColor, menu.EmptyText);
+            AppendLine(html, "fontSize-sm", HintColor, menu.EmptyText ?? game.Localize(slot, Messages.MenuEmpty));
         }
 
         // Scroll so that the selection stays in the middle of the visible items where possible
@@ -276,9 +280,9 @@ public sealed class MenuManager : IDisposable
         string position = count > MaxVisibleItems
             ? string.Create(CultureInfo.InvariantCulture, $"   {screen.Selected + 1}/{count}")
             : "";
-        string keys = menu.TextInput != null ? "Type in chat · A Back · R Close" : "W/S Move · E Select · A Back · R Close";
+        string keys = game.Localize(slot, menu.TextInput != null ? Messages.MenuTextKeys : Messages.MenuKeys);
         html.Append(CultureInfo.InvariantCulture,
-            $"<font class='fontSize-s' color='{HintColor}'>{keys}{position}</font>");
+            $"<font class='fontSize-s' color='{HintColor}'>{Escape(keys)}{position}</font>");
         return html.ToString();
     }
 

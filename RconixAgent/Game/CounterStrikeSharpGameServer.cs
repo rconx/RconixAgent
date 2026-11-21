@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Plugin.Host;
+using CounterStrikeSharp.API.Core.Translations;
 using CounterStrikeSharp.API.Modules.Admin;
 using CounterStrikeSharp.API.Modules.Commands;
 using CounterStrikeSharp.API.Modules.Cvars;
@@ -131,6 +133,12 @@ public sealed class CounterStrikeSharpGameServer : IGameServer
         AdminManager.CanPlayerTarget(new SteamID(callerSteamId), new SteamID(targetSteamId));
 
     public void PrintToChat(int slot, string message) => Utilities.GetPlayerFromSlot(slot)?.PrintToChat(message);
+
+    // An invalid or missing player, as for the server console, gets the server language
+    public CultureInfo GetLanguage(int? slot) => PlayerOrNull(slot).GetLanguage();
+
+    private static CCSPlayerController? PlayerOrNull(int? slot) =>
+        slot is int value ? Utilities.GetPlayerFromSlot(value) : null;
 
     public PlayerButtons GetButtons(int slot)
     {

@@ -1,3 +1,4 @@
+using System.Globalization;
 using CounterStrikeSharp.API.Modules.Utils;
 using NSubstitute;
 using RconixAgent.Game;
@@ -21,6 +22,8 @@ internal static class TestGameServer
         game.GetConVar(Arg.Any<string>()).Returns((string?)null);
         game.GetPlayers().Returns([]);
         game.GetLoadedPlugins().Returns([]);
+        // Everyone, the server console included, reads English unless a test sets another language
+        game.GetLanguage(Arg.Any<int?>()).Returns(CultureInfo.GetCultureInfo("en"));
         return game;
     }
 

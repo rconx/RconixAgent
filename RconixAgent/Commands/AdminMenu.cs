@@ -3,10 +3,10 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Config;
 using RconixAgent.Game;
+using RconixAgent.Localization;
 using RconixAgent.Menus;
 using RconixAgent.Services;
 using RconixAgent.Utils;
-using static CounterStrikeSharp.API.Modules.Utils.ChatColors;
 using static RconixAgent.Services.PlayerModerationService;
 
 namespace RconixAgent.Commands;
@@ -22,18 +22,13 @@ public sealed class AdminMenu
     public const string RconixCommand = "css_rconix";
     public const string AdminCommand = "css_admin";
 
-    private const string MenuTitle = "Rconix Admin";
-
-    /// <summary>
-    /// A ban duration offered in the menu, or typed by the admin.
-    /// </summary>
-    /// <param name="Seconds">How long the ban lasts; 0 is permanent.</param>
-    internal sealed record BanDuration(string Label, long Seconds);
-
     private readonly IGameServer _game;
     private readonly PlayerModerationService _moderation;
     private readonly MenuManager _menus;
-    private readonly IReadOnlyList<BanDuration> _banDurations;
+    /// <summary>
+    /// The ban durations offered, in seconds; 0 is permanent.
+    /// </summary>
+    private readonly IReadOnlyList<long> _banDurations;
     private readonly IReadOnlyList<string> _banReasons;
 
     /// <summary>
@@ -46,12 +41,12 @@ public sealed class AdminMenu
         _moderation = moderation;
         _menus = menus;
 
-        List<BanDuration> durations = [];
+        List<long> durations = [];
         foreach (string text in config.BanDurations)
         {
             if (AdminCommands.TryParseDuration(text.Trim(), out long seconds))
             {
-                durations.Add(new BanDuration(DescribeDuration(seconds), seconds));
+                durations.Add(seconds);
             }
             else
             {
@@ -88,20 +83,20 @@ public sealed class AdminMenu
         GamePlayer? caller = command.Caller;
         if (caller == null)
         {
-            command.Reply($"{Prefix}{LightRed}The admin menu can only be opened in game.");
+            command.Reply(_game.Chat(null, Messages.AdminMenuInGameOnly));
             return;
         }
 
         // The SteamID the client reports can be spoofed until Steam has authorized it
         if (caller.AuthorizedSteamId is not ulong adminSteamId)
         {
-            command.Reply($"{Prefix}{LightRed}Your Steam ID has not been verified yet. Try again in a moment.");
+            command.Reply(_game.Chat(caller.Slot, Messages.NotVerified));
             return;
         }
 
         if (!CanKick(adminSteamId) && !CanBan(adminSteamId))
         {
-            command.Reply($"{Prefix}{LightRed}You do not have permission to use this command.");
+            command.Reply(_game.Chat(caller.Slot, Messages.NoPermission));
             return;
         }
 
@@ -113,27 +108,30 @@ public sealed class AdminMenu
         List<MenuItem> items = [];
         if (CanKick(adminSteamId))
         {
-            items.Add(new MenuItem("Kick player", () =>
-                _menus.Push(slot, () => PlayersMenu(slot, adminSteamId, "Kick player", target => ConfirmKick(slot, adminSteamId, target)))));
+            items.Add(new MenuItem(Text(slot, Messages.AdminMenuKickPlayer), () =>
+                _menus.Push(slot, () => PlayersMenu(slot, adminSteamId, Messages.AdminMenuKickPlayer,
+                    target => ConfirmKick(slot, adminSteamId, target)))));
         }
         if (CanBan(adminSteamId))
         {
-            items.Add(new MenuItem("Ban player", () =>
+            items.Add(new MenuItem(Text(slot, Messages.AdminMenuBanPlayer), () =>
             {
                 Func<Target, Func<Menu>> next = target => ChooseBanDuration(slot, adminSteamId, target);
-                _menus.Push(slot, () => PlayersMenu(slot, adminSteamId, "Ban player", next,
-                    new MenuItem("Enter Steam ID…", () => _menus.Push(slot, TypeSteamId(slot, adminSteamId, next)))));
+                _menus.Push(slot, () => PlayersMenu(slot, adminSteamId, Messages.AdminMenuBanPlayer, next,
+                    new MenuItem(Text(slot, Messages.AdminMenuEnterSteamId), () => _menus.Push(slot, TypeSteamId(slot, adminSteamId, next)))));
             }));
         }
-        return new Menu(MenuTitle, items, EmptyText: "You no longer have any admin permissions");
+        return new Menu(Text(slot, Messages.AdminMenuTitle), items, EmptyText: Text(slot, Messages.AdminMenuNoPermissions));
     }
 
     /// <summary>
     /// Lists the human players the admin may target, by nickname: everyone but themselves and players whose immunity
     /// is higher than theirs.
     /// </summary>
+    /// <param name="sectionKey">The key of the screen's name, shown in the title.</param>
     /// <param name="first">An item shown before the players, if any.</param>
-    private Menu PlayersMenu(int slot, ulong adminSteamId, string title, Func<Target, Func<Menu>> next, MenuItem? first = null)
+    private Menu PlayersMenu(int slot, ulong adminSteamId, string sectionKey, Func<Target, Func<Menu>> next,
+        MenuItem? first = null)
     {
         List<MenuItem> items = first != null ? [first] : [];
         items.AddRange(_game.GetPlayers()
@@ -142,32 +140,32 @@ public sealed class AdminMenu
             .Where(target => target.SteamId != adminSteamId && _game.CanTarget(adminSteamId, target.SteamId))
             .OrderBy(target => target.Label, StringComparer.OrdinalIgnoreCase)
             .Select(target => new MenuItem(target.Label, () => _menus.Push(slot, next(target)))));
-        return new Menu($"{MenuTitle} · {title}", items, EmptyText: "No players you can target");
+        return new Menu(Title(slot, sectionKey), items, EmptyText: Text(slot, Messages.AdminMenuNoTargets));
     }
 
     /// <summary>
     /// Asks for the SteamID64 of the player to target, who need not be on the server.
     /// </summary>
     private Func<Menu> TypeSteamId(int slot, ulong adminSteamId, Func<Target, Func<Menu>> next) => () => new Menu(
-        $"{MenuTitle} · Ban player",
+        Title(slot, Messages.AdminMenuBanPlayer),
         [],
-        Subtitle: "Which player? They need not be on the server.",
-        EmptyText: "Type their Steam ID in chat, e.g. 76561198000000000",
+        Subtitle: Text(slot, Messages.AdminMenuSteamIdQuestion),
+        EmptyText: Text(slot, Messages.AdminMenuSteamIdHint),
         TextInput: text =>
         {
             if (!AdminCommands.TryParseSteamId(text, out ulong steamId))
             {
-                Reply(slot, $"{Prefix}{LightRed}\"{Gold}{text}{LightRed}\" is not a Steam ID. Type a SteamID64, 17 digits starting with 7656.");
+                Reply(slot, Messages.AdminMenuInvalidSteamId, text);
                 return;
             }
             if (steamId == adminSteamId)
             {
-                Reply(slot, $"{Prefix}{LightRed}You cannot ban yourself.");
+                Reply(slot, Messages.BanSelf);
                 return;
             }
             if (!_game.CanTarget(adminSteamId, steamId))
             {
-                Reply(slot, $"{Prefix}{LightRed}You cannot ban {Gold}{steamId}{LightRed}: their immunity is higher than yours.");
+                Reply(slot, Messages.BanImmune, steamId.ToString(CultureInfo.InvariantCulture));
                 return;
             }
 
@@ -176,73 +174,88 @@ public sealed class AdminMenu
         });
 
     private Func<Menu> ConfirmKick(int slot, ulong adminSteamId, Target target) => () => new Menu(
-        $"{MenuTitle} · Kick player",
+        Title(slot, Messages.AdminMenuKickPlayer),
         [
-            new MenuItem("Yes, kick", () => Kick(slot, adminSteamId, target)),
-            new MenuItem("No, go back", () => _menus.Back(slot))
+            new MenuItem(Text(slot, Messages.AdminMenuYesKick), () => Kick(slot, adminSteamId, target)),
+            new MenuItem(Text(slot, Messages.AdminMenuGoBack), () => _menus.Back(slot))
         ],
-        Subtitle: $"Kick {target.Label}?\nSteam ID: {target.SteamId.ToString(CultureInfo.InvariantCulture)}");
+        Subtitle: $"{Text(slot, Messages.AdminMenuConfirmKick, target.Label)}\n" +
+                  Text(slot, Messages.AdminMenuSteamId, target.SteamId.ToString(CultureInfo.InvariantCulture)));
 
     private Func<Menu> ChooseBanDuration(int slot, ulong adminSteamId, Target target) => () =>
     {
         List<MenuItem> items = _banDurations
-            .Select(duration => new MenuItem(duration.Label, () =>
-                _menus.Push(slot, ChooseBanReason(slot, adminSteamId, target, duration))))
+            .Select(seconds => new MenuItem(_game.DescribeDuration(slot, seconds), () =>
+                _menus.Push(slot, ChooseBanReason(slot, adminSteamId, target, seconds))))
             .ToList();
-        items.Add(new MenuItem("Custom duration…", () => _menus.Push(slot, TypeBanDuration(slot, adminSteamId, target))));
-        return new Menu($"{MenuTitle} · Ban duration", items, Subtitle: $"Ban {target.Label} for how long?");
+        items.Add(new MenuItem(Text(slot, Messages.AdminMenuCustomDuration), () =>
+            _menus.Push(slot, TypeBanDuration(slot, adminSteamId, target))));
+        return new Menu(Title(slot, Messages.AdminMenuBanDuration), items,
+            Subtitle: Text(slot, Messages.AdminMenuDurationQuestion, target.Label));
     };
 
     private Func<Menu> TypeBanDuration(int slot, ulong adminSteamId, Target target) => () => new Menu(
-        $"{MenuTitle} · Ban duration",
+        Title(slot, Messages.AdminMenuBanDuration),
         [],
-        Subtitle: $"Ban {target.Label} for how long?",
-        EmptyText: "Type it in chat, e.g. 30m, 12h, 7d, 1d6h or permanent",
+        Subtitle: Text(slot, Messages.AdminMenuDurationQuestion, target.Label),
+        EmptyText: Text(slot, Messages.AdminMenuDurationHint),
         TextInput: text =>
         {
             if (!AdminCommands.TryParseDuration(text, out long seconds))
             {
-                Reply(slot, $"{Prefix}{LightRed}Invalid duration \"{Gold}{text}{LightRed}\". Type e.g. 30m, 12h, 7d, 2w, 1mo, 1d6h or permanent.");
+                Reply(slot, Messages.AdminMenuInvalidDuration, text);
                 return;
             }
-            _menus.Push(slot, ChooseBanReason(slot, adminSteamId, target, new BanDuration(DescribeDuration(seconds), seconds)));
+            _menus.Push(slot, ChooseBanReason(slot, adminSteamId, target, seconds));
         });
 
-    private Func<Menu> ChooseBanReason(int slot, ulong adminSteamId, Target target, BanDuration duration) => () =>
+    /// <param name="durationSeconds">How long the ban lasts; 0 is permanent.</param>
+    private Func<Menu> ChooseBanReason(int slot, ulong adminSteamId, Target target, long durationSeconds) => () =>
     {
         List<MenuItem> items = _banReasons
             .Select(reason => new MenuItem(reason, () =>
-                _menus.Push(slot, ConfirmBan(slot, adminSteamId, target, duration, reason))))
+                _menus.Push(slot, ConfirmBan(slot, adminSteamId, target, durationSeconds, reason))))
             .ToList();
-        items.Add(new MenuItem("Custom reason…", () => _menus.Push(slot, TypeBanReason(slot, adminSteamId, target, duration))));
-        items.Add(new MenuItem("No reason", () => _menus.Push(slot, ConfirmBan(slot, adminSteamId, target, duration, null))));
-        return new Menu($"{MenuTitle} · Ban reason", items, Subtitle: $"Why is {target.Label} banned?");
+        items.Add(new MenuItem(Text(slot, Messages.AdminMenuCustomReason), () =>
+            _menus.Push(slot, TypeBanReason(slot, adminSteamId, target, durationSeconds))));
+        items.Add(new MenuItem(Text(slot, Messages.AdminMenuNoReason), () =>
+            _menus.Push(slot, ConfirmBan(slot, adminSteamId, target, durationSeconds, null))));
+        return new Menu(Title(slot, Messages.AdminMenuBanReason), items,
+            Subtitle: Text(slot, Messages.AdminMenuReasonQuestion, target.Label));
     };
 
-    private Func<Menu> TypeBanReason(int slot, ulong adminSteamId, Target target, BanDuration duration) => () => new Menu(
-        $"{MenuTitle} · Ban reason",
+    private Func<Menu> TypeBanReason(int slot, ulong adminSteamId, Target target, long durationSeconds) => () => new Menu(
+        Title(slot, Messages.AdminMenuBanReason),
         [],
-        Subtitle: $"Why is {target.Label} banned?",
-        EmptyText: "Type the reason in chat",
+        Subtitle: Text(slot, Messages.AdminMenuReasonQuestion, target.Label),
+        EmptyText: Text(slot, Messages.AdminMenuReasonHint),
         TextInput: reason =>
         {
             if (Encoding.UTF8.GetByteCount(reason) > AdminCommands.MaxBanReasonBytes)
             {
-                Reply(slot, $"{Prefix}{LightRed}The reason is too long: at most {AdminCommands.MaxBanReasonBytes} bytes are allowed.");
+                Reply(slot, Messages.ReasonTooLong, AdminCommands.MaxBanReasonBytes);
                 return;
             }
-            _menus.Push(slot, ConfirmBan(slot, adminSteamId, target, duration, reason));
+            _menus.Push(slot, ConfirmBan(slot, adminSteamId, target, durationSeconds, reason));
         });
 
-    private Func<Menu> ConfirmBan(int slot, ulong adminSteamId, Target target, BanDuration duration, string? reason) =>
-        () => new Menu(
-            $"{MenuTitle} · Ban player",
-            [
-                new MenuItem("Yes, ban", () => Ban(slot, adminSteamId, target, duration.Seconds, reason)),
-                new MenuItem("No, go back", () => _menus.Back(slot))
-            ],
-            Subtitle: $"Ban {target.Label}?\nSteam ID: {target.SteamId.ToString(CultureInfo.InvariantCulture)}{(target.Name == null ? " (not on the server)" : "")}\n" +
-                      $"{(duration.Seconds == 0 ? "Permanently" : "For " + duration.Label)} · {reason ?? "No reason"}");
+    private Func<Menu> ConfirmBan(int slot, ulong adminSteamId, Target target, long durationSeconds, string? reason) =>
+        () =>
+        {
+            string steamId = target.SteamId.ToString(CultureInfo.InvariantCulture);
+            string duration = durationSeconds == 0
+                ? Text(slot, Messages.AdminMenuPermanently)
+                : Text(slot, Messages.AdminMenuFor, _game.DescribeDuration(slot, durationSeconds));
+            return new Menu(
+                Title(slot, Messages.AdminMenuBanPlayer),
+                [
+                    new MenuItem(Text(slot, Messages.AdminMenuYesBan), () => Ban(slot, adminSteamId, target, durationSeconds, reason)),
+                    new MenuItem(Text(slot, Messages.AdminMenuGoBack), () => _menus.Back(slot))
+                ],
+                Subtitle: $"{Text(slot, Messages.AdminMenuConfirmBan, target.Label)}\n" +
+                          $"{Text(slot, target.Name == null ? Messages.AdminMenuSteamIdAbsent : Messages.AdminMenuSteamId, steamId)}\n" +
+                          $"{duration} · {reason ?? Text(slot, Messages.AdminMenuNoReason)}");
+        };
 
     private void Kick(int slot, ulong adminSteamId, Target target)
     {
@@ -255,11 +268,11 @@ public sealed class AdminMenu
         GamePlayer? player = _game.FindPlayer(target.SteamId);
         if (player == null)
         {
-            Reply(slot, $"{Prefix}{Gold}{Describe(target.Name, target.SteamId)}{Default} has already left the server.");
+            Reply(slot, Messages.KickTargetAlreadyLeft, Describe(target.Name, target.SteamId));
             return;
         }
 
-        _ = _moderation.Kick(admin, player, message => Reply(slot, message));
+        _ = _moderation.Kick(admin, player, message => Print(slot, message));
     }
 
     private void Ban(int slot, ulong adminSteamId, Target target, long durationSeconds, string? reason)
@@ -273,8 +286,8 @@ public sealed class AdminMenu
         // A player who left while the admin was choosing is still banned, by their SteamID64
         GamePlayer? player = _game.FindPlayer(target.SteamId);
         _ = player != null
-            ? _moderation.Ban(admin, player, durationSeconds, reason, message => Reply(slot, message))
-            : _moderation.BanAbsent(admin, target.SteamId, durationSeconds, reason, message => Reply(slot, message));
+            ? _moderation.Ban(admin, player, durationSeconds, reason, message => Print(slot, message))
+            : _moderation.BanAbsent(admin, target.SteamId, durationSeconds, reason, message => Print(slot, message));
     }
 
     /// <summary>
@@ -286,38 +299,27 @@ public sealed class AdminMenu
         return admin?.Slot == slot;
     }
 
-    /// <summary>
-    /// Describes a ban duration in words, such as "1 week 2 days" or "Permanent"; a month is 30 days.
-    /// </summary>
-    internal static string DescribeDuration(long seconds)
-    {
-        if (seconds <= 0)
-        {
-            return "Permanent";
-        }
-
-        (string Unit, long Seconds)[] units =
-        [
-            ("month", 30 * 86400), ("week", 7 * 86400), ("day", 86400), ("hour", 3600), ("minute", 60), ("second", 1)
-        ];
-        List<string> parts = [];
-        foreach ((string unit, long unitSeconds) in units)
-        {
-            long count = seconds / unitSeconds;
-            seconds %= unitSeconds;
-            if (count > 0)
-            {
-                parts.Add(string.Create(CultureInfo.InvariantCulture, $"{count} {unit}{(count == 1 ? "" : "s")}"));
-            }
-        }
-        return string.Join(' ', parts);
-    }
-
     private bool CanKick(ulong steamId) => _game.HasPermission(steamId, KickPermission);
 
     private bool CanBan(ulong steamId) => _game.HasPermission(steamId, BanPermission);
 
-    private void Reply(int slot, string message) => _game.PrintToChat(slot, message);
+    private void Print(int slot, string message) => _game.PrintToChat(slot, message);
+
+    /// <summary>
+    /// Tells the admin something in chat, in their language.
+    /// </summary>
+    private void Reply(int slot, string key, params object[] args) => Print(slot, _game.Chat(slot, key, args));
+
+    /// <summary>
+    /// A menu text in the admin's language.
+    /// </summary>
+    private string Text(int slot, string key, params object[] args) => _game.Localize(slot, key, args);
+
+    /// <summary>
+    /// The title of a screen: the name of the menu, then the name of the screen.
+    /// </summary>
+    private string Title(int slot, string sectionKey) =>
+        $"{Text(slot, Messages.AdminMenuTitle)} · {Text(slot, sectionKey)}";
 
     /// <summary>
     /// A player chosen in the menu, remembered by SteamID64 as they may leave before the admin acts.

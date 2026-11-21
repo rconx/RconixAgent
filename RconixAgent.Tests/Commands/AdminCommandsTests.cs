@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Testing;
 using NSubstitute;
 using RconixAgent.Commands;
 using RconixAgent.Game;
+using RconixAgent.Localization;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
 using RconixAgent.Services;
@@ -44,6 +45,8 @@ public sealed class AdminCommandsTests : IDisposable
         _gameThread.StartWorldUpdates();
     }
 
+    private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
+
     private GamePlayer Admin => _players.Single(p => p.SteamId == AdminSteamId);
 
     [Fact]
@@ -72,6 +75,85 @@ public sealed class AdminCommandsTests : IDisposable
         Assert.Equal("TargetPlayer", request.Nickname);
         _game.Received(1).KickPlayer(4, NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED);
         await WaitForChatAsync(1, $"Kicked TargetPlayer ({TargetSteamId}).");
+    }
+
+    [Fact]
+    public void RepliesAreInTheLanguageTheCallerChoseInCounterStrikeSharp()
+    {
+        AddPlayers();
+        _game.GetLanguage(1).Returns(Russian);
+
+        _ = _commands.OnKick(Command(Admin, ""));
+        _ = _commands.OnBan(Command(Admin, "TargetPlayer 10x"));
+
+        Assert.Contains("[Rconix] Использование: css_kick <ник|steamid64>", _replies);
+        Assert.Contains(_replies, r => r.StartsWith("[Rconix] Неверный срок «10x». Использование: css_ban <ник|steamid64>",
+            StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void EachCallerReadsTheirOwnLanguage()
+    {
+        AddPlayers();
+        _game.GetLanguage(1).Returns(Russian);
+        GamePlayer target = _players.Single(p => p.SteamId == TargetSteamId);
+
+        _ = _commands.OnKick(Command(Admin, ""));
+        _ = _commands.OnKick(Command(target, "AdminPlayer"));
+
+        Assert.Equal(
+            ["[Rconix] Использование: css_kick <ник|steamid64>", "[Rconix] You do not have permission to use this command."],
+            _replies);
+    }
+
+    [Fact]
+    public async Task OutcomeOfAKickIsToldInTheLanguageOfTheAdmin()
+    {
+        AddPlayers();
+        _game.GetLanguage(1).Returns(Russian);
+        _requests.Respond(new AdminKickPlayerResponse { Success = true });
+
+        await _commands.OnKick(Command(Admin, "TargetPlayer"));
+
+        await WaitForChatAsync(1, $"[Rconix] Игрок TargetPlayer ({TargetSteamId}) кикнут.");
+    }
+
+    [Fact]
+    public async Task OutcomeOfABanIsToldInTheLanguageOfTheAdmin()
+    {
+        AddPlayers();
+        _game.GetLanguage(1).Returns(Russian);
+        _requests.Respond(new AdminBanPlayerResponse { Success = true });
+
+        await _commands.OnBan(Command(Admin, "TargetPlayer 1d6h"));
+
+        await WaitForChatAsync(1, $"[Rconix] Игрок TargetPlayer ({TargetSteamId}) забанен на 1д 6ч.");
+    }
+
+    [Fact]
+    public async Task RefusalIsToldInTheLanguageOfTheAdmin()
+    {
+        AddPlayers();
+        _game.GetLanguage(1).Returns(Russian);
+        _requests.Respond(new AdminBanPlayerResponse { Success = false, Error = BanPlayerError.AlreadyBanned });
+
+        await _commands.OnBan(Command(Admin, "TargetPlayer permanent"));
+
+        await WaitForChatAsync(1, $"Не удалось забанить TargetPlayer ({TargetSteamId}): игрок уже забанен.");
+    }
+
+    [Fact]
+    public async Task ServerConsoleReadsTheServerLanguage()
+    {
+        AddPlayers();
+        _game.GetLanguage(null).Returns(Russian);
+        _requests.Respond(new AdminKickPlayerResponse { Success = true });
+
+        await _commands.OnKick(Command(null, TargetSteamId.ToString(CultureInfo.InvariantCulture)));
+
+        await TestExtensions.WaitUntilAsync(() =>
+            _game.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IGameServer.PrintToServerConsole)));
+        _game.Received(1).PrintToServerConsole(Arg.Is<string>(m => Plain(m) == $"[Rconix] Игрок TargetPlayer ({TargetSteamId}) кикнут."));
     }
 
     [Fact]
@@ -657,14 +739,14 @@ public sealed class AdminCommandsTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0, "permanently")]
-    [InlineData(45, "for 45s")]
-    [InlineData(108000, "for 1d 6h")]
-    [InlineData(90061, "for 1d 1h 1m 1s")]
-    [InlineData(2592000 + 86400 * 3 + 3600, "for 1mo 3d 1h")]
-    public void BanDurationsAreDescribed(long seconds, string description)
+    [InlineData(0, "")]
+    [InlineData(45, "45s")]
+    [InlineData(108000, "1d 6h")]
+    [InlineData(90061, "1d 1h 1m 1s")]
+    [InlineData(2592000 + 86400 * 3 + 3600, "1mo 3d 1h")]
+    public void BanDurationsAreDescribedInShort(long seconds, string description)
     {
-        Assert.Equal(description, PlayerModerationService.FormatBanDuration(seconds));
+        Assert.Equal(description, _game.ShortDuration(null, seconds));
     }
 
     private void AddPlayers()

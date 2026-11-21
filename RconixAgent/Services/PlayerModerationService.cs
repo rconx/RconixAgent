@@ -2,10 +2,10 @@ using System.Globalization;
 using CounterStrikeSharp.API.ValveConstants.Protobuf;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Game;
+using RconixAgent.Localization;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
 using RconixAgent.Utils;
-using static CounterStrikeSharp.API.Modules.Utils.ChatColors;
 
 namespace RconixAgent.Services;
 
@@ -20,12 +20,20 @@ public sealed class PlayerModerationService
     public const string KickPermission = "@css/kick";
     public const string BanPermission = "@css/ban";
 
-    /// <summary>
-    /// Starts every reply; the leading space makes the game render the color that follows it.
-    /// </summary>
-    public static readonly string Prefix = $" {LightBlue}[Rconix]{Default} ";
-
     private static readonly TimeSpan DefaultResponseTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The messages that differ between a kick and a ban only by the action, kept apart as languages word them
+    /// differently; each takes the name of the player.
+    /// </summary>
+    private sealed record ActionMessages(string Verb, string Bot, string Self, string Immune, string NotConnected,
+        string Timeout, string Failed);
+
+    private static readonly ActionMessages KickMessages = new("kick", Messages.KickBot, Messages.KickSelf,
+        Messages.KickImmune, Messages.KickNotConnected, Messages.KickTimeout, Messages.KickFailed);
+
+    private static readonly ActionMessages BanMessages = new("ban", Messages.BanBot, Messages.BanSelf,
+        Messages.BanImmune, Messages.BanNotConnected, Messages.BanTimeout, Messages.BanFailed);
 
     private readonly IGameServer _game;
     private readonly IAgentRequestSender _requests;
@@ -57,7 +65,7 @@ public sealed class PlayerModerationService
     /// caller may not kick the player, which they have been told.</returns>
     public Task Kick(GamePlayer? caller, GamePlayer target, Action<string> reply)
     {
-        if (!TryAuthorize(caller, target, KickPermission, "kick", reply, out ulong actorSteamId))
+        if (!TryAuthorize(caller, target, KickPermission, KickMessages, reply, out ulong actorSteamId))
         {
             return Task.CompletedTask;
         }
@@ -79,7 +87,7 @@ public sealed class PlayerModerationService
     /// <returns>A task that completes once the ban has been handled, which never fails; a completed task if the
     /// caller may not ban the player, which they have been told.</returns>
     public Task Ban(GamePlayer? caller, GamePlayer target, long durationSeconds, string? reason, Action<string> reply) =>
-        TryAuthorize(caller, target, BanPermission, "ban", reply, out ulong actorSteamId)
+        TryAuthorize(caller, target, BanPermission, BanMessages, reply, out ulong actorSteamId)
             ? BanAsync(caller, actorSteamId, PlayerUtils.ResolveSteamId(target), target.Name, durationSeconds, reason)
             : Task.CompletedTask;
 
@@ -90,7 +98,7 @@ public sealed class PlayerModerationService
     /// <inheritdoc cref="Ban(GamePlayer, GamePlayer, long, string, Action{string})"/>
     public Task BanAbsent(GamePlayer? caller, ulong steamId, long durationSeconds, string? reason, Action<string> reply)
     {
-        return TryAuthorize(caller, steamId, Describe(null, steamId), BanPermission, "ban", reply, out ulong actorSteamId)
+        return TryAuthorize(caller, steamId, Describe(null, steamId), BanPermission, BanMessages, reply, out ulong actorSteamId)
             ? BanAsync(caller, actorSteamId, steamId, nickname: null, durationSeconds, reason)
             : Task.CompletedTask;
     }
@@ -111,26 +119,25 @@ public sealed class PlayerModerationService
             {
                 _logger.LogWarning("Received invalid ADMIN_KICK_PLAYER response of type {Type} ({TypeCode}): {Body}",
                     message.Type, message.TypeCode, message.GetPayloadAsString());
-                Notify(callerSteamId, $"{Prefix}{LightRed}Could not kick {Gold}{name}{LightRed}: Rconix sent an invalid response.");
+                Notify(callerSteamId, Messages.KickInvalidResponse, name);
                 return;
             }
 
             if (!response.Success)
             {
                 _logger.LogInformation("Rconix refused the kick of player {SteamId} requested by {Actor}", request.SteamId, request.ActorSteamId);
-                Notify(callerSteamId, $"{Prefix}{LightRed}Could not kick {Gold}{name}{LightRed}: Rconix refused the kick.");
+                Notify(callerSteamId, Messages.KickRefused, name);
                 return;
             }
 
             await _game.RunOnGameThreadAsync(() =>
                 RemovePlayer(callerSteamId, request.SteamId, request.ActorSteamId,
-                    NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED, "Kicked", $"{Prefix}{Green}Kicked {Gold}{name}{Green}.",
-                    $"{Prefix}{Gold}{name}{Default} left the server before they could be kicked."))
+                    NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED, "Kicked", Messages.Kicked, Messages.KickTargetLeft, name))
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            HandleRequestFailure(ex, callerSteamId, "kick", request.SteamId, name);
+            HandleRequestFailure(ex, callerSteamId, KickMessages, request.SteamId, name);
         }
     }
 
@@ -164,7 +171,7 @@ public sealed class PlayerModerationService
             {
                 _logger.LogWarning("Received invalid ADMIN_BAN_PLAYER response of type {Type} ({TypeCode}): {Body}",
                     message.Type, message.TypeCode, message.GetPayloadAsString());
-                Notify(callerSteamId, $"{Prefix}{LightRed}Could not ban {Gold}{name}{LightRed}: Rconix sent an invalid response.");
+                Notify(callerSteamId, Messages.BanInvalidResponse, name);
                 return;
             }
 
@@ -172,64 +179,72 @@ public sealed class PlayerModerationService
             {
                 _logger.LogInformation("Rconix refused the ban of player {SteamId} requested by {Actor}: {Error}",
                     request.SteamId, request.ActorSteamId, response.Error);
-                Notify(callerSteamId, $"{Prefix}{LightRed}Could not ban {Gold}{name}{LightRed}: {DescribeBanError(response.Error)}");
+                Notify(callerSteamId, BanErrorMessage(response.Error), name);
                 return;
             }
 
-            string banned = $"{Prefix}{Green}Banned {Gold}{name}{Green} {FormatBanDuration(request.DurationSeconds)}";
+            bool permanent = request.DurationSeconds <= 0;
+            string banned = permanent ? Messages.BannedPermanently : Messages.Banned;
+            string bannedAfterLeaving = permanent ? Messages.BannedPermanentlyAfterLeaving : Messages.BannedAfterLeaving;
             await _game.RunOnGameThreadAsync(() =>
                 RemovePlayer(callerSteamId, request.SteamId, request.ActorSteamId,
-                    NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKBANADDED, "Banned", banned + ".",
-                    wasOnServer ? banned + "; they had already left the server." : banned + "."))
+                    NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKBANADDED, "Banned", banned,
+                    wasOnServer ? bannedAfterLeaving : banned, name, request.DurationSeconds))
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            HandleRequestFailure(ex, callerSteamId, "ban", request.SteamId, name);
+            HandleRequestFailure(ex, callerSteamId, BanMessages, request.SteamId, name);
         }
     }
 
     /// <summary>
     /// Kicks the player approved by the agent server, if they are still on the server. Runs on the main game thread.
     /// </summary>
+    /// <param name="removedMessage">The key of the message telling the caller the player was removed.</param>
+    /// <param name="goneMessage">The key of the message telling the caller the player had already left.</param>
+    /// <param name="durationSeconds">The length of a ban, given to the messages in short after the player's name.</param>
     private void RemovePlayer(ulong? callerSteamId, ulong targetSteamId, ulong actorSteamId,
-        NetworkDisconnectionReason reason, string action, string removedMessage, string goneMessage)
+        NetworkDisconnectionReason reason, string action, string removedMessage, string goneMessage, string name,
+        long durationSeconds = 0)
     {
         GamePlayer? player = _game.FindPlayer(targetSteamId);
         if (player == null)
         {
             _logger.LogInformation("{Action} player {SteamId} at the request of {Actor}; the player had already left",
                 action, targetSteamId, actorSteamId);
-            NotifyNow(callerSteamId, goneMessage);
+            NotifyNow(callerSteamId, goneMessage, name, durationSeconds);
             return;
         }
 
         _game.KickPlayer(player.Slot, reason);
         _logger.LogInformation("{Action} player {SteamId} at the request of {Actor}", action, targetSteamId, actorSteamId);
-        NotifyNow(callerSteamId, removedMessage);
+        NotifyNow(callerSteamId, removedMessage, name, durationSeconds);
     }
 
-    private void HandleRequestFailure(Exception ex, ulong? callerSteamId, string verb, ulong targetSteamId, string name)
+    private void HandleRequestFailure(Exception ex, ulong? callerSteamId, ActionMessages messages, ulong targetSteamId,
+        string name)
     {
+        string verb = messages.Verb;
         switch (ex)
         {
             case AgentNotConnectedException:
                 _logger.LogWarning("Did not {Verb} player {SteamId}: the agent is not connected to Rconix", verb, targetSteamId);
-                Notify(callerSteamId, $"{Prefix}{LightRed}Could not {verb} {Gold}{name}{LightRed}: the server is not connected to Rconix. Try again later.");
+                Notify(callerSteamId, messages.NotConnected, name);
                 break;
             case TimeoutException:
                 _logger.LogWarning("Did not {Verb} player {SteamId}: Rconix did not respond within {Seconds}s",
                     verb, targetSteamId, ResponseTimeout.TotalSeconds);
-                Notify(callerSteamId, $"{Prefix}{LightRed}Could not {verb} {Gold}{name}{LightRed}: Rconix did not respond. Try again later.");
+                Notify(callerSteamId, messages.Timeout, name);
                 break;
             default:
                 _logger.LogError(ex, "Failed to {Verb} player {SteamId}", verb, targetSteamId);
-                Notify(callerSteamId, $"{Prefix}{LightRed}Could not {verb} {Gold}{name}{LightRed}: an error occurred.");
+                Notify(callerSteamId, messages.Failed, name);
                 break;
         }
     }
 
-    private bool TryAuthorize(GamePlayer? caller, GamePlayer target, string permission, string verb,
+    private bool TryAuthorize(GamePlayer? caller, GamePlayer target, string permission, ActionMessages messages,
         Action<string> reply, out ulong actorSteamId)
     {
         if (!TryGetActor(caller, permission, reply, out actorSteamId))
@@ -239,24 +254,24 @@ public sealed class PlayerModerationService
 
         if (target.IsBot)
         {
-            reply($"{Prefix}{LightRed}You cannot {verb} a bot.");
+            reply(_game.Chat(caller?.Slot, messages.Bot));
             return false;
         }
 
-        return CanTarget(caller, actorSteamId, PlayerUtils.ResolveSteamId(target), Describe(target), verb, reply);
+        return CanTarget(caller, actorSteamId, PlayerUtils.ResolveSteamId(target), Describe(target), messages, reply);
     }
 
-    private bool TryAuthorize(GamePlayer? caller, ulong targetSteamId, string targetName, string permission, string verb,
-        Action<string> reply, out ulong actorSteamId) =>
+    private bool TryAuthorize(GamePlayer? caller, ulong targetSteamId, string targetName, string permission,
+        ActionMessages messages, Action<string> reply, out ulong actorSteamId) =>
         TryGetActor(caller, permission, reply, out actorSteamId) &&
-        CanTarget(caller, actorSteamId, targetSteamId, targetName, verb, reply);
+        CanTarget(caller, actorSteamId, targetSteamId, targetName, messages, reply);
 
     /// <summary>
     /// Whether the caller may target the player: anyone but themselves, and only players whose immunity is not higher;
     /// the server console may target anyone.
     /// </summary>
-    private bool CanTarget(GamePlayer? caller, ulong actorSteamId, ulong targetSteamId, string targetName, string verb,
-        Action<string> reply)
+    private bool CanTarget(GamePlayer? caller, ulong actorSteamId, ulong targetSteamId, string targetName,
+        ActionMessages messages, Action<string> reply)
     {
         if (caller == null)
         {
@@ -265,13 +280,13 @@ public sealed class PlayerModerationService
 
         if (targetSteamId == actorSteamId)
         {
-            reply($"{Prefix}{LightRed}You cannot {verb} yourself.");
+            reply(_game.Chat(caller.Slot, messages.Self));
             return false;
         }
 
         if (!_game.CanTarget(actorSteamId, targetSteamId))
         {
-            reply($"{Prefix}{LightRed}You cannot {verb} {Gold}{targetName}{LightRed}: their immunity is higher than yours.");
+            reply(_game.Chat(caller.Slot, messages.Immune, targetName));
             return false;
         }
 
@@ -293,13 +308,13 @@ public sealed class PlayerModerationService
         // The SteamID the client reports can be spoofed until Steam has authorized it
         if (caller.AuthorizedSteamId is not ulong authorized)
         {
-            reply($"{Prefix}{LightRed}Your Steam ID has not been verified yet. Try again in a moment.");
+            reply(_game.Chat(caller.Slot, Messages.NotVerified));
             return false;
         }
 
         if (!_game.HasPermission(authorized, permission))
         {
-            reply($"{Prefix}{LightRed}You do not have permission to use this command.");
+            reply(_game.Chat(caller.Slot, Messages.NoPermission));
             return false;
         }
 
@@ -324,22 +339,29 @@ public sealed class PlayerModerationService
     /// <summary>
     /// Tells the caller, from any thread, the outcome of their request: in chat, or in the server console.
     /// </summary>
-    private void Notify(ulong? callerSteamId, string message) => _game.RunOnGameThread(() => NotifyNow(callerSteamId, message));
+    /// <param name="key">The key of the message, which takes the name of the player.</param>
+    private void Notify(ulong? callerSteamId, string key, string name) =>
+        _game.RunOnGameThread(() => NotifyNow(callerSteamId, key, name));
 
-    private void NotifyNow(ulong? callerSteamId, string message)
+    /// <summary>
+    /// Tells the caller the outcome of their request in their language. Runs on the main game thread.
+    /// </summary>
+    /// <param name="key">The key of the message, which takes the name of the player, then the duration of a ban.</param>
+    private void NotifyNow(ulong? callerSteamId, string key, string name, long durationSeconds = 0)
     {
         try
         {
             if (callerSteamId is not ulong steamId)
             {
-                _game.PrintToServerConsole(message);
+                _game.PrintToServerConsole(_game.Chat(null, key, name, _game.ShortDuration(null, durationSeconds)));
                 return;
             }
 
             GamePlayer? caller = _game.FindPlayer(steamId);
             if (caller != null)
             {
-                _game.PrintToChat(caller.Slot, message);
+                _game.PrintToChat(caller.Slot,
+                    _game.Chat(caller.Slot, key, name, _game.ShortDuration(caller.Slot, durationSeconds)));
             }
         }
         catch (Exception ex)
@@ -348,48 +370,11 @@ public sealed class PlayerModerationService
         }
     }
 
-    private static string DescribeBanError(string? error) => error switch
+    private static string BanErrorMessage(string? error) => error switch
     {
-        BanPlayerError.AlreadyBanned => "they are already banned.",
-        BanPlayerError.ReasonTooLong => "the reason is too long.",
-        BanPlayerError.InvalidDuration => "the duration is invalid.",
-        _ => "Rconix failed to ban them."
+        BanPlayerError.AlreadyBanned => Messages.BanAlreadyBanned,
+        BanPlayerError.ReasonTooLong => Messages.BanReasonTooLong,
+        BanPlayerError.InvalidDuration => Messages.BanInvalidDuration,
+        _ => Messages.BanRefused
     };
-
-    /// <summary>
-    /// Describes a ban duration as "permanently" or "for 1mo 1d 2h 30m", a month being 30 days.
-    /// </summary>
-    internal static string FormatBanDuration(long durationSeconds)
-    {
-        if (durationSeconds <= 0)
-        {
-            return "permanently";
-        }
-
-        TimeSpan duration = TimeSpan.FromSeconds(durationSeconds);
-        List<string> parts = [];
-        int months = duration.Days / 30;
-        int days = duration.Days % 30;
-        if (months > 0)
-        {
-            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{months}mo"));
-        }
-        if (days > 0)
-        {
-            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{days}d"));
-        }
-        if (duration.Hours > 0)
-        {
-            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{duration.Hours}h"));
-        }
-        if (duration.Minutes > 0)
-        {
-            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{duration.Minutes}m"));
-        }
-        if (duration.Seconds > 0)
-        {
-            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{duration.Seconds}s"));
-        }
-        return "for " + string.Join(' ', parts);
-    }
 }

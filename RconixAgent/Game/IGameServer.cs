@@ -1,3 +1,4 @@
+using System.Globalization;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.ValveConstants.Protobuf;
 using RconixAgent.Protocol.Models;
@@ -124,6 +125,13 @@ public interface IGameServer
     /// Prints a message, which may contain chat colors, to the player's chat.
     /// </summary>
     void PrintToChat(int slot, string message);
+
+    /// <summary>
+    /// The language the player has chosen with css_lang, or the server language for the server console (a null slot)
+    /// and for players who have not chosen one. Messages are translated into it by
+    /// <see cref="Localization.LocalizationExtensions"/>.
+    /// </summary>
+    CultureInfo GetLanguage(int? slot);
 
     /// <summary>
     /// Returns the keys the player holds down, such as W or E, from the pawn they control: their own while alive, the

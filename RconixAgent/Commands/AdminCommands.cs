@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using RconixAgent.Game;
+using RconixAgent.Localization;
 using RconixAgent.Services;
 using RconixAgent.Utils;
 using static CounterStrikeSharp.API.Modules.Utils.ChatColors;
@@ -21,9 +22,6 @@ public sealed class AdminCommands
     private const string KickName = "kick";
     private const string BanName = "ban";
     private const string ChatTrigger = "!";
-    private const string KickArguments = "<nickname|steamid64>";
-    private const string BanArguments =
-        "<nickname|steamid64> <duration|permanent> [reason]. Duration: e.g. 30m, 12h, 7d, 2w, 1mo or 1d6h";
 
     /// <summary>
     /// The longest ban reason the agent server accepts, in UTF-8 bytes once trimmed.
@@ -70,11 +68,11 @@ public sealed class AdminCommands
         string query = Unquote(command.ArgString.Trim());
         if (query.Length == 0)
         {
-            command.Reply(Usage(command, KickName, KickArguments));
+            command.Reply(Usage(command, KickName, Messages.KickArguments));
             return Task.CompletedTask;
         }
 
-        GamePlayer? target = FindTarget(query, command.Reply, out _);
+        GamePlayer? target = FindTarget(command, query, out _);
         return target == null ? Task.CompletedTask : _moderation.Kick(command.Caller, target, command.Reply);
     }
 
@@ -91,25 +89,26 @@ public sealed class AdminCommands
         string? durationText = NextToken(ref rest);
         if (string.IsNullOrEmpty(query) || durationText == null)
         {
-            command.Reply(Usage(command, BanName, BanArguments));
+            command.Reply(Usage(command, BanName, Messages.BanArguments));
             return Task.CompletedTask;
         }
 
         if (!TryParseDuration(durationText, out long durationSeconds))
         {
-            command.Reply($"{Prefix}{LightRed}Invalid duration \"{Gold}{durationText}{LightRed}\". {Default}{UsageText(command, BanName, BanArguments)}");
+            command.Reply(_game.Chat(command.Caller?.Slot, Messages.InvalidDurationUsage, durationText,
+                UsageText(command, BanName, Messages.BanArguments)));
             return Task.CompletedTask;
         }
 
         string reason = rest.Trim();
         if (Encoding.UTF8.GetByteCount(reason) > MaxBanReasonBytes)
         {
-            command.Reply($"{Prefix}{LightRed}The reason is too long: at most {MaxBanReasonBytes} bytes are allowed.");
+            command.Reply(_game.Chat(command.Caller?.Slot, Messages.ReasonTooLong, MaxBanReasonBytes));
             return Task.CompletedTask;
         }
 
         // A player who is not on the server can still be banned by their SteamID64
-        GamePlayer? target = FindTarget(query, command.Reply, out ulong absentSteamId, allowAbsentSteamId: true);
+        GamePlayer? target = FindTarget(command, query, out ulong absentSteamId, allowAbsentSteamId: true);
         if (target != null)
         {
             return _moderation.Ban(command.Caller, target, durationSeconds, reason, command.Reply);
@@ -126,10 +125,11 @@ public sealed class AdminCommands
     /// </summary>
     /// <param name="absentSteamId">The SteamID64 the query names when it matches no player, if
     /// <paramref name="allowAbsentSteamId"/>; otherwise 0, and the caller has been told.</param>
-    private GamePlayer? FindTarget(string query, Action<string> reply, out ulong absentSteamId,
+    private GamePlayer? FindTarget(GameCommand command, string query, out ulong absentSteamId,
         bool allowAbsentSteamId = false)
     {
         absentSteamId = 0;
+        int? slot = command.Caller?.Slot;
         List<GamePlayer> players = _game.GetPlayers().Where(player => !player.IsBot).ToList();
 
         bool isSteamId = TryParseSteamId(query, out ulong steamId);
@@ -150,8 +150,7 @@ public sealed class AdminCommands
             // A short query matches too many nicknames by accident; a short nickname is still found by its exact name
             if (new StringInfo(query).LengthInTextElements < MinPartialNicknameLength)
             {
-                reply($"{Prefix}{LightRed}No player is named \"{Gold}{query}{LightRed}\". To match part of a nickname, " +
-                      $"type at least {MinPartialNicknameLength} characters, or use the Steam ID.");
+                command.Reply(_game.Chat(slot, Messages.NoPlayerNamed, query, MinPartialNicknameLength));
                 return null;
             }
 
@@ -172,11 +171,11 @@ public sealed class AdminCommands
             case 1:
                 return matches[0];
             case 0:
-                reply($"{Prefix}{LightRed}No player matches \"{Gold}{query}{LightRed}\".");
+                command.Reply(_game.Chat(slot, Messages.NoPlayerMatches, query));
                 return null;
             default:
                 string names = string.Join($"{LightRed}, ", matches.Select(player => $"{Gold}{Describe(player)}"));
-                reply($"{Prefix}{LightRed}Several players match \"{Gold}{query}{LightRed}\": {names}{LightRed}. Use a longer nickname or a Steam ID.");
+                command.Reply(_game.Chat(slot, Messages.SeveralPlayersMatch, query, names));
                 return null;
         }
     }
@@ -292,14 +291,18 @@ public sealed class AdminCommands
         return token;
     }
 
-    private static string Usage(GameCommand command, string name, string arguments) =>
-        Prefix + UsageText(command, name, arguments);
+    private string Usage(GameCommand command, string name, string argumentsKey) =>
+        LocalizationExtensions.ChatPrefix + UsageText(command, name, argumentsKey);
 
     /// <summary>
     /// How to use the command, naming it as the caller issued it.
     /// </summary>
-    private static string UsageText(GameCommand command, string name, string arguments) =>
-        $"Usage: {(command.IsChat ? ChatTrigger : "css_")}{name} {arguments}";
+    private string UsageText(GameCommand command, string name, string argumentsKey)
+    {
+        int? slot = command.Caller?.Slot;
+        return _game.Localize(slot, Messages.Usage, (command.IsChat ? ChatTrigger : "css_") + name,
+            _game.Localize(slot, argumentsKey));
+    }
 
     private static string Unquote(string text) =>
         text.Length >= 2 && text[0] == '"' && text[^1] == '"' ? text[1..^1] : text;

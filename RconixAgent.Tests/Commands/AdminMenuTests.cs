@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using RconixAgent.Commands;
 using RconixAgent.Config;
 using RconixAgent.Game;
+using RconixAgent.Localization;
 using RconixAgent.Menus;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
@@ -74,6 +75,27 @@ public sealed class AdminMenuTests : IDisposable
 
         _game.Received(1).RegisterCommand("css_rconix", Arg.Any<string>(), Arg.Any<Action<GameCommand>>());
         _game.Received(1).RegisterCommand("css_admin", Arg.Any<string>(), Arg.Any<Action<GameCommand>>());
+    }
+
+    [Fact]
+    public void MenuIsShownInTheLanguageTheAdminChoseInCounterStrikeSharp()
+    {
+        _game.GetLanguage(AdminSlot).Returns(CultureInfo.GetCultureInfo("ru-RU"));
+
+        Open();
+
+        Assert.Contains(">Rconix Админ</font>", _html, StringComparison.Ordinal);
+        Assert.Equal(["Кикнуть игрока", "Забанить игрока"], Items());
+        Assert.Contains("W/S Выбор · E Ок · A Назад · R Закрыть", _html, StringComparison.Ordinal);
+
+        Press(PlayerButtons.Back);
+        Press(PlayerButtons.Use);                                // Забанить игрока
+        Press(PlayerButtons.Use);                                // Ввести Steam ID…
+        Assert.Contains("Введите его Steam ID в чат", _html, StringComparison.Ordinal);
+        Assert.Contains("Введите в чат · A Назад · R Закрыть", _html, StringComparison.Ordinal);
+
+        Assert.True(Chat("abc"));
+        _game.Received(1).PrintToChat(AdminSlot, Arg.Is<string>(m => m.Contains("— не Steam ID", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -351,7 +373,7 @@ public sealed class AdminMenuTests : IDisposable
     [InlineData(17 * 86400 + 1, "2 weeks 3 days 1 second")]
     public void DurationsAreDescribedInWords(long seconds, string description)
     {
-        Assert.Equal(description, AdminMenu.DescribeDuration(seconds));
+        Assert.Equal(description, _game.DescribeDuration(AdminSlot, seconds));
     }
 
     [Fact]
