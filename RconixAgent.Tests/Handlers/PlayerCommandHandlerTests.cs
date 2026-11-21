@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using CounterStrikeSharp.API.Modules.Admin;
 using CounterStrikeSharp.API.Modules.Entities;
@@ -38,7 +39,9 @@ public sealed class PlayerCommandHandlerTests : IDisposable
         _game.When(game => game.FindPlayer(Arg.Any<ulong>())).Do(_ => RecordGameCall(nameof(IGameServer.FindPlayer)));
         _game.When(game => game.KickPlayer(Arg.Any<int>(), Arg.Any<NetworkDisconnectionReason>()))
             .Do(_ => RecordGameCall(nameof(IGameServer.KickPlayer)));
-        _handler = new PlayerCommandHandler(_game, _roleManager, _bannedPlayers, _logger);
+        _game.When(game => game.SetLanguage(Arg.Any<ulong>(), Arg.Any<CultureInfo>()))
+            .Do(_ => RecordGameCall(nameof(IGameServer.SetLanguage)));
+        _handler = new PlayerCommandHandler(_game, new AgentConfig(), _roleManager, _bannedPlayers, _logger);
     }
 
     [Theory]
@@ -145,6 +148,47 @@ public sealed class PlayerCommandHandlerTests : IDisposable
 
         Assert.Empty(_gameCallsOffTheGameThread);
         _logger.AssertLogged(LogLevel.Information, $"Granted role MODERATOR to player {SteamId}");
+    }
+
+    [Fact]
+    public void LanguageSentWithTheRoleIsSetOnTheGameThread()
+    {
+        PlayerIsOnTheServer(slot: 3);
+
+        _handler.HandleGrantRole(_connection, Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":"MODERATOR","language":"ru"}"""));
+        _game.DidNotReceiveWithAnyArgs().SetLanguage(default, default!);
+        RunWorldUpdate();
+
+        _game.Received(1).SetLanguage(SteamId, CultureInfo.GetCultureInfo("ru"));
+        Assert.Empty(_gameCallsOffTheGameThread);
+        _logger.AssertLogged(LogLevel.Information, $"Set the language of player {SteamId} to ru");
+    }
+
+    [Fact]
+    public void LanguageIsIgnoredWhenLanguageSyncIsDisabled()
+    {
+        PlayerIsOnTheServer(slot: 3);
+        PlayerCommandHandler handler = new(_game, new AgentConfig { LanguageSyncEnabled = false }, _roleManager,
+            _bannedPlayers, _logger);
+
+        handler.HandleGrantRole(_connection, Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":"MODERATOR","language":"ru"}"""));
+        RunWorldUpdate();
+
+        Assert.Equal(50U, AdminManager.GetPlayerImmunity(Player));
+        _game.DidNotReceiveWithAnyArgs().SetLanguage(default, default!);
+    }
+
+    [Fact]
+    public void UnknownLanguageIsNotSetButTheRoleIsStillGranted()
+    {
+        PlayerIsOnTheServer(slot: 3);
+
+        _handler.HandleGrantRole(_connection, Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":"MODERATOR","language":"not a language!"}"""));
+        _logger.AssertLogged(LogLevel.Warning, $"Cannot set unknown language not a language! for player {SteamId}");
+        RunWorldUpdate();
+
+        Assert.Equal(50U, AdminManager.GetPlayerImmunity(Player));
+        _game.DidNotReceiveWithAnyArgs().SetLanguage(default, default!);
     }
 
     [Fact]

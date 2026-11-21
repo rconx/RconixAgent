@@ -51,7 +51,7 @@ public sealed class Agent : IDisposable
         _roleManager = new PlayerRoleManager(_config);
         // Bans the server reports are remembered, so banned players who join again are kicked without asking it
         BannedPlayersCache bannedPlayers = new BannedPlayersCache(_config.BannedPlayersCacheSize);
-        PlayerCommandHandler playerCommandHandler = new PlayerCommandHandler(_game, _roleManager, bannedPlayers, _logger);
+        PlayerCommandHandler playerCommandHandler = new PlayerCommandHandler(_game, _config, _roleManager, bannedPlayers, _logger);
         RconCommandHandler rconCommandHandler = new RconCommandHandler(_config, _game, _logger);
         MapCommandHandler mapCommandHandler = new MapCommandHandler(_game, _logger);
         MessageDispatcher messageDispatcher = new MessageDispatcher(playerCommandHandler, rconCommandHandler, mapCommandHandler, _logger);

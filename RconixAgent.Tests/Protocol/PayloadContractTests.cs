@@ -253,6 +253,14 @@ public sealed class PayloadContractTests
     }
 
     [Fact]
+    public void GrantRoleRequestReadsTheLanguage()
+    {
+        GrantRoleRequest? request = Read<GrantRoleRequest>("""{"steam_id":76561198000000001,"role":"ADMIN","language":"ru"}""");
+
+        Assert.Equal("ru", request?.Language);
+    }
+
+    [Fact]
     public void SetRconPasswordRequestIsRead()
     {
         Assert.Equal("Xv8q-2LmT", Read<SetRconPasswordRequest>("""{"password":"Xv8q-2LmT"}""")?.Password);

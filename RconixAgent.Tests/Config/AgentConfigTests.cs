@@ -26,6 +26,7 @@ public sealed class AgentConfigTests
         Assert.Equal("wss://agent.rconix.gg/cs2/cssharp", config.ServerUrl);
         Assert.Equal(60, config.ReportIntervalSeconds);
         Assert.True(config.RconServerManagementEnabled);
+        Assert.True(config.LanguageSyncEnabled);
         Assert.Equal(["30m", "1h", "1d", "1w", "1mo", "permanent"], config.BanDurations);
         Assert.Equal(["Cheating", "Griefing", "Toxic behavior", "Spam"], config.BanReasons);
         Assert.Equal(1000, config.BannedPlayersCacheSize);
@@ -62,12 +63,13 @@ public sealed class AgentConfigTests
     public void SettingsAreReadFromTheConfigFile()
     {
         AgentConfig config = Parse(
-            """{"AuthToken":"token","ServerUrl":"wss://fra.agent.rconix.gg/cs2/cssharp","ReportIntervalSeconds":45,"RconServerManagementEnabled":false}""");
+            """{"AuthToken":"token","ServerUrl":"wss://fra.agent.rconix.gg/cs2/cssharp","ReportIntervalSeconds":45,"RconServerManagementEnabled":false,"LanguageSyncEnabled":false}""");
 
         Assert.Equal("token", config.AuthToken);
         Assert.Equal("wss://fra.agent.rconix.gg/cs2/cssharp", config.ServerUrl);
         Assert.Equal(45, config.ReportIntervalSeconds);
         Assert.False(config.RconServerManagementEnabled);
+        Assert.False(config.LanguageSyncEnabled);
     }
 
     [Fact]

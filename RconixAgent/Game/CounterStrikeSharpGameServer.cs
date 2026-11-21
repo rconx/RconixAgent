@@ -137,6 +137,9 @@ public sealed class CounterStrikeSharpGameServer : IGameServer
     // An invalid or missing player, as for the server console, gets the server language
     public CultureInfo GetLanguage(int? slot) => PlayerOrNull(slot).GetLanguage();
 
+    public void SetLanguage(ulong steamId, CultureInfo language) =>
+        PlayerLanguageManager.Instance.SetLanguage(new SteamID(steamId), language);
+
     private static CCSPlayerController? PlayerOrNull(int? slot) =>
         slot is int value ? Utilities.GetPlayerFromSlot(value) : null;
 
