@@ -154,7 +154,7 @@ public sealed class AgentWebSocketClientMessagingTests : IDisposable
 
         Assert.Equal(-2, (await _handled.NextAsync()).MessageId);
         Assert.Equal(1, _handled.Count);
-        _logger.AssertLogged(LogLevel.Warning, "Ignoring message ID -1, Type SetRconPassword (15) received before the agent was registered");
+        _logger.AssertLogged(LogLevel.Warning, "Ignoring message ID -1, Type SetRconPassword (9) received before the agent was registered");
     }
 
     [Fact]

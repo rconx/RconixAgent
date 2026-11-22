@@ -80,12 +80,7 @@ public sealed class MessageDispatcherTests : IDisposable
     [InlineData(MessageType.PlayerDisconnect)]
     [InlineData(MessageType.PlayerChat)]
     [InlineData(MessageType.RoundStart)]
-    [InlineData((MessageType)5)] // Retired CONSOLE_LOG
-    [InlineData((MessageType)6)] // Retired EXEC_COMMAND
-    [InlineData((MessageType)7)] // Retired LIST_FILES
-    [InlineData((MessageType)8)] // Retired READ_FILE
-    [InlineData((MessageType)9)] // Retired READ_FILE_ERROR
-    [InlineData((MessageType)10)] // Retired SEND_CONSOLE_LOGS
+    [InlineData((MessageType)15)]
     [InlineData((MessageType)200)]
     public void MessagesWithoutAHandlerAreIgnored(MessageType type)
     {

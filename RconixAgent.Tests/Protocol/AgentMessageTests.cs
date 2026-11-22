@@ -12,7 +12,7 @@ public sealed class AgentMessageTests
     {
         AgentMessage message = new(0x1234, MessageType.KickPlayer, [0xAA, 0xBB]);
 
-        Assert.Equal([0x12, 0x34, 12, 0xAA, 0xBB], message.ToBytes());
+        Assert.Equal([0x12, 0x34, 6, 0xAA, 0xBB], message.ToBytes());
     }
 
     [Fact]
@@ -131,16 +131,16 @@ public sealed class AgentMessageTests
     [InlineData(MessageType.Report, 2)]
     [InlineData(MessageType.PlayerConnect, 3)]
     [InlineData(MessageType.PlayerDisconnect, 4)]
-    [InlineData(MessageType.PlayerChat, 11)]
-    [InlineData(MessageType.KickPlayer, 12)]
-    [InlineData(MessageType.RoundStart, 13)]
-    [InlineData(MessageType.GrantRole, 14)]
-    [InlineData(MessageType.SetRconPassword, 15)]
-    [InlineData(MessageType.AdminKickPlayer, 16)]
-    [InlineData(MessageType.AdminBanPlayer, 17)]
-    [InlineData(MessageType.ChangeMap, 18)]
-    [InlineData(MessageType.Disconnect, 19)]
-    [InlineData(MessageType.MapChange, 20)]
+    [InlineData(MessageType.PlayerChat, 5)]
+    [InlineData(MessageType.KickPlayer, 6)]
+    [InlineData(MessageType.RoundStart, 7)]
+    [InlineData(MessageType.GrantRole, 8)]
+    [InlineData(MessageType.SetRconPassword, 9)]
+    [InlineData(MessageType.AdminKickPlayer, 10)]
+    [InlineData(MessageType.AdminBanPlayer, 11)]
+    [InlineData(MessageType.ChangeMap, 12)]
+    [InlineData(MessageType.Disconnect, 13)]
+    [InlineData(MessageType.MapChange, 14)]
     public void MessageTypeCodesMatchTheProtocol(MessageType type, byte typeCode)
     {
         Assert.Equal(typeCode, (byte)type);
