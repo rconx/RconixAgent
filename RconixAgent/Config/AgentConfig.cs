@@ -53,6 +53,14 @@ public class AgentConfig : BasePluginConfig
     public bool? RconServerManagementEnabledOverride { get; set; }
 
     /// <summary>
+    /// Sets the in-game language of project members to the one they have chosen on Rconix when they are granted their
+    /// role; off keeps the language they chose with css_lang or the server language.
+    /// </summary>
+    [JsonPropertyName("LanguageSyncEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LanguageSyncEnabledOverride { get; set; }
+
+    /// <summary>
     /// Permissions granted to project members by role name; a role missing here keeps its default permissions.
     /// </summary>
     [JsonPropertyName("Roles")]
@@ -108,6 +116,13 @@ public class AgentConfig : BasePluginConfig
     {
         get => RconServerManagementEnabledOverride ?? true;
         set => RconServerManagementEnabledOverride = value;
+    }
+
+    [JsonIgnore]
+    public bool LanguageSyncEnabled
+    {
+        get => LanguageSyncEnabledOverride ?? true;
+        set => LanguageSyncEnabledOverride = value;
     }
 
     [JsonIgnore]

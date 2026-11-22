@@ -129,6 +129,7 @@ Add any of these to `RconixAgent.json` to change the default. Then restart the s
 |---|---|---|
 | `AuthToken` | — | **Required.** Your server's token from Rconix. |
 | `RconServerManagementEnabled` | `true` | Lets Rconix read and change `rcon_password`, so you can manage RCON from the dashboard. Set it to `false` to manage RCON yourself. |
+| `LanguageSyncEnabled` | `true` | Sets the in-game language of project members to the one they chose on Rconix. A player who already chose another language with `!lang` keeps it. Set it to `false` to ignore the language Rconix sends. |
 | `BanDurations` | `["30m", "1h", "1d", "1w", "1mo", "permanent"]` | The ban durations in the admin menu. Admins can still type a custom duration. |
 | `BanReasons` | `["Cheating", "Griefing", "Toxic behavior", "Spam"]` | The ban reasons in the admin menu. Each one can be up to 128 bytes. Admins can still type a custom reason. |
 | `Roles` | see below | The in-game permissions each Rconix role gets. |

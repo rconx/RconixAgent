@@ -31,7 +31,7 @@ public sealed class MessageDispatcherTests : IDisposable
         AgentConfig config = new();
         _game = TestGameServer.Create(_gameThread);
         _roleManager = new PlayerRoleManager(config);
-        _dispatcher = new MessageDispatcher(new PlayerCommandHandler(_game, _roleManager, new BannedPlayersCache(0), _logger),
+        _dispatcher = new MessageDispatcher(new PlayerCommandHandler(_game, new AgentConfig(), _roleManager, new BannedPlayersCache(0), _logger),
             new RconCommandHandler(config, _game, _logger), new MapCommandHandler(_game, _logger), _logger);
     }
 

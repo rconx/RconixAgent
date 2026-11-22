@@ -1,6 +1,9 @@
+using System.Globalization;
 using CounterStrikeSharp.API.ValveConstants.Protobuf;
 using Microsoft.Extensions.Logging;
+using RconixAgent.Config;
 using RconixAgent.Game;
+using RconixAgent.Logging;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
 using RconixAgent.Services;
@@ -10,20 +13,22 @@ namespace RconixAgent.Handlers;
 /// <summary>
 /// Handles player management messages (KICK_PLAYER, GRANT_ROLE) received from the WebSocket server.
 /// Called on the WebSocket receiving thread, where requests are parsed and validated; the player lookups, kicks and
-/// admin data changes are posted to the main game thread, which also logs their outcome. A kick or grant still queued
+/// admin data and language changes are posted to the main game thread, which also logs their outcome. A kick or grant still queued
 /// once the connection that requested it is lost is dropped; revocations always run, as they only take access away.
 /// </summary>
 public sealed class PlayerCommandHandler
 {
     private readonly IGameServer _game;
+    private readonly AgentConfig _config;
     private readonly PlayerRoleManager _roleManager;
     private readonly BannedPlayersCache _bannedPlayers;
     private readonly ILogger _logger;
 
-    public PlayerCommandHandler(IGameServer game, PlayerRoleManager roleManager, BannedPlayersCache bannedPlayers,
-        ILogger logger)
+    public PlayerCommandHandler(IGameServer game, AgentConfig config, PlayerRoleManager roleManager,
+        BannedPlayersCache bannedPlayers, ILogger logger)
     {
         _game = game;
+        _config = config;
         _roleManager = roleManager;
         _bannedPlayers = bannedPlayers;
         _logger = logger;
@@ -107,6 +112,7 @@ public sealed class PlayerCommandHandler
             return;
         }
 
+        CultureInfo? language = _config.LanguageSyncEnabled ? ParseLanguage(req.Language, steamId) : null;
         _game.RunOnGameThread(() =>
         {
             // Roles are revoked when the connection is lost, so a grant from that connection must not run afterwards
@@ -118,7 +124,8 @@ public sealed class PlayerCommandHandler
 
             try
             {
-                if (_game.FindPlayer(steamId) == null)
+                GamePlayer? player = _game.FindPlayer(steamId);
+                if (player == null)
                 {
                     _logger.LogWarning("Cannot grant role {Role} to player {SteamId}: player is not on the server", role, steamId);
                     return;
@@ -126,12 +133,55 @@ public sealed class PlayerCommandHandler
 
                 _roleManager.Grant(steamId, role);
                 _logger.LogInformation("Granted role {Role} to player {SteamId}", role, steamId);
+
+                if (language != null)
+                {
+                    SyncLanguage(player, language);
+                }
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed to grant role {Role} to player {SteamId}", role, steamId);
             }
         });
+    }
+
+    /// <summary>
+    /// Sets the player's language to the one sent by Rconix, unless they read another language than the server's,
+    /// i.e. they have chosen one with css_lang.
+    /// </summary>
+    private void SyncLanguage(GamePlayer player, CultureInfo language)
+    {
+        if (!Equals(_game.GetLanguage(player.Slot), _game.GetLanguage(null)))
+        {
+            _logger.LogDebug("Kept the language of player {SteamId}: they have chosen their own", player.SteamId);
+            return;
+        }
+
+        _game.SetLanguage(player.SteamId, language);
+        _logger.LogDebug("Set the language of player {SteamId} to {Language}", player.SteamId, language.Name);
+    }
+
+    /// <summary>
+    /// The culture of the language sent by Rconix, or null when none was sent or it is not a language name.
+    /// </summary>
+    private CultureInfo? ParseLanguage(string? language, ulong steamId)
+    {
+        if (string.IsNullOrWhiteSpace(language))
+        {
+            return null;
+        }
+
+        try
+        {
+            return CultureInfo.GetCultureInfo(language.Trim());
+        }
+        catch (CultureNotFoundException ex)
+        {
+            _logger.LogExpectedFailure(LogLevel.Warning, ex, "Cannot set unknown language {Language} for player {SteamId}",
+                language, steamId);
+            return null;
+        }
     }
 
     private void RevokeRole(ulong steamId)

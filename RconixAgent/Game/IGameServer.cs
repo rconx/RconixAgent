@@ -134,6 +134,11 @@ public interface IGameServer
     CultureInfo GetLanguage(int? slot);
 
     /// <summary>
+    /// Sets the language the player reads, as css_lang does, until they choose another one.
+    /// </summary>
+    void SetLanguage(ulong steamId, CultureInfo language);
+
+    /// <summary>
     /// Returns the keys the player holds down, such as W or E, from the pawn they control: their own while alive, the
     /// observer pawn while dead or spectating. None if the player has no pawn yet.
     /// </summary>
