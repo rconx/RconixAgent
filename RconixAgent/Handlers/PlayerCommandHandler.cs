@@ -123,7 +123,8 @@ public sealed class PlayerCommandHandler
 
             try
             {
-                if (_game.FindPlayer(steamId) == null)
+                GamePlayer? player = _game.FindPlayer(steamId);
+                if (player == null)
                 {
                     _logger.LogWarning("Cannot grant role {Role} to player {SteamId}: player is not on the server", role, steamId);
                     return;
@@ -134,8 +135,7 @@ public sealed class PlayerCommandHandler
 
                 if (language != null)
                 {
-                    _game.SetLanguage(steamId, language);
-                    _logger.LogInformation("Set the language of player {SteamId} to {Language}", steamId, language.Name);
+                    SyncLanguage(player, language);
                 }
             }
             catch (Exception ex)
@@ -143,6 +143,22 @@ public sealed class PlayerCommandHandler
                 _logger.LogError(ex, "Failed to grant role {Role} to player {SteamId}", role, steamId);
             }
         });
+    }
+
+    /// <summary>
+    /// Sets the player's language to the one sent by Rconix, unless they read another language than the server's,
+    /// i.e. they have chosen one with css_lang.
+    /// </summary>
+    private void SyncLanguage(GamePlayer player, CultureInfo language)
+    {
+        if (!Equals(_game.GetLanguage(player.Slot), _game.GetLanguage(null)))
+        {
+            _logger.LogDebug("Kept the language of player {SteamId}: they have chosen their own", player.SteamId);
+            return;
+        }
+
+        _game.SetLanguage(player.SteamId, language);
+        _logger.LogDebug("Set the language of player {SteamId} to {Language}", player.SteamId, language.Name);
     }
 
     /// <summary>

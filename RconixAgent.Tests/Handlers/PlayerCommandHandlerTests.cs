@@ -161,7 +161,20 @@ public sealed class PlayerCommandHandlerTests : IDisposable
 
         _game.Received(1).SetLanguage(SteamId, CultureInfo.GetCultureInfo("ru"));
         Assert.Empty(_gameCallsOffTheGameThread);
-        _logger.AssertLogged(LogLevel.Information, $"Set the language of player {SteamId} to ru");
+        _logger.AssertLogged(LogLevel.Debug, $"Set the language of player {SteamId} to ru");
+    }
+
+    [Fact]
+    public void LanguageIsKeptForAPlayerWhoChoseAnotherLanguageThanTheServer()
+    {
+        PlayerIsOnTheServer(slot: 3);
+        _game.GetLanguage(3).Returns(CultureInfo.GetCultureInfo("de"));
+
+        _handler.HandleGrantRole(_connection, Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":"MODERATOR","language":"ru"}"""));
+        RunWorldUpdate();
+
+        Assert.Equal(50U, AdminManager.GetPlayerImmunity(Player));
+        _game.DidNotReceiveWithAnyArgs().SetLanguage(default, default!);
     }
 
     [Fact]
