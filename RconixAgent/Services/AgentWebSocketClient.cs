@@ -35,6 +35,8 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
     private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan DefaultDisconnectTimeout = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan DefaultKeepAliveInterval = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan DefaultKeepAliveTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan ConnectFailureWarningInterval = TimeSpan.FromMinutes(5);
 
     private readonly AgentConfig _config;
@@ -77,6 +79,21 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
     /// How long <see cref="SendDisconnect"/> waits for the DISCONNECT message to be sent. Only tests change it.
     /// </summary>
     internal TimeSpan DisconnectTimeout { get; set; } = DefaultDisconnectTimeout;
+
+    /// <summary>
+    /// How long the server may stay silent before the agent checks on it with a WebSocket PING. Anything received
+    /// counts as hearing from the server, including the PING it sends every 15 seconds once the agent is registered,
+    /// so the agent sends none while the server is healthy. Only tests change it.
+    /// </summary>
+    internal TimeSpan KeepAliveInterval { get; set; } = DefaultKeepAliveInterval;
+
+    /// <summary>
+    /// How long the server has to answer that PING before the connection is dropped and reopened; together with
+    /// <see cref="KeepAliveInterval"/>, a server silent for 30 seconds is taken as lost. Without it, a connection lost
+    /// without a word, e.g. to a network failure, would look open until TCP gives up on it, which takes minutes.
+    /// Only tests change it.
+    /// </summary>
+    internal TimeSpan KeepAliveTimeout { get; set; } = DefaultKeepAliveTimeout;
 
     /// <summary>
     /// True once the server has accepted the CONNECT message on the current connection.
@@ -160,7 +177,7 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
         }
 
         Uri uri = _redirectUri ?? new Uri(_config.ServerUrl);
-        ClientWebSocket ws = new ClientWebSocket();
+        ClientWebSocket ws = CreateSocket();
         AgentConnection? connection = null;
         Task registration = Task.CompletedTask;
 
@@ -209,6 +226,18 @@ public sealed class AgentWebSocketClient : IAgentRequestSender, IDisposable
             _logger.LogDebug("Reconnecting in {Seconds}s...", reconnectDelay.TotalSeconds);
             ScheduleTimer(_connectTimer, reconnectDelay);
         }
+    }
+
+    /// <summary>
+    /// Creates the socket of a new connection. It drops a connection whose server has gone silent, which fails the
+    /// receiving loop like any other loss, so that the agent reconnects.
+    /// </summary>
+    private ClientWebSocket CreateSocket()
+    {
+        ClientWebSocket ws = new ClientWebSocket();
+        ws.Options.KeepAliveInterval = KeepAliveInterval;
+        ws.Options.KeepAliveTimeout = KeepAliveTimeout;
+        return ws;
     }
 
     /// <summary>

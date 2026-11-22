@@ -33,6 +33,12 @@ public static class LoggerExtensions
         List<string> messages = [];
         for (Exception? current = exception; current != null; current = current.InnerException)
         {
+            // Its message only repeats those of the exceptions it holds, the first of which comes next
+            if (current is AggregateException { InnerException: not null })
+            {
+                continue;
+            }
+
             string text = string.IsNullOrWhiteSpace(current.Message) ? current.GetType().Name : current.Message.Trim();
             if (!messages.Contains(text, StringComparer.Ordinal))
             {
