@@ -196,6 +196,34 @@ Check that Metamod:Source and CounterStrikeSharp load (`meta list`) and that the
 
 Still stuck? Email us at **[support@rconix.gg](mailto:support@rconix.gg)**, or [open an issue](https://github.com/rconx/RconixAgentPlugin/issues/new) in this repository. Please include your server console output with `"LogLevel": "Debug"` turned on.
 
+Found a security problem? Please report it privately, as [SECURITY.md](SECURITY.md) describes, not in a public issue.
+
+---
+
+## Building from source
+
+Most servers should use the [latest release](https://github.com/rconx/RconixAgentPlugin/releases/latest). Build the plugin yourself if you want to change it or check what it does.
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download). From the root of the repository, run:
+
+```bash
+dotnet build RconixAgent/RconixAgent.csproj --configuration Release
+```
+
+The plugin is built into `RconixAgent/bin/Release/net10.0/`. Copy the three files from there (`RconixAgent.dll`, `RconixAgent.deps.json` and `RconixAgent.pdb`) into your server's plugin folder, then restart the server:
+
+```
+game/csgo/addons/counterstrikesharp/plugins/RconixAgent/
+```
+
+To run the tests, which don't need a CS2 server:
+
+```bash
+dotnet test
+```
+
+Want to contribute a fix, a feature or a translation? See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ---
 
 ## License

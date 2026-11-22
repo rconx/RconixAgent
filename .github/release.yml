@@ -1,0 +1,32 @@
+# Groups the pull requests in the release notes that GitHub generates ("Generate release notes" on a draft release)
+# by their labels. A pull request goes into the first category it has a label of, and one without any of these
+# labels into "Other changes". Commits pushed straight to master are not listed.
+changelog:
+  exclude:
+    labels:
+      - skip-changelog
+    authors:
+      - dependabot
+      - github-actions
+  categories:
+    - title: ⚠️ Breaking changes
+      labels:
+        - breaking-change
+    - title: 🔒 Security
+      labels:
+        - security
+    - title: ✨ New features
+      labels:
+        - enhancement
+    - title: 🐛 Bug fixes
+      labels:
+        - bug
+    - title: 🌍 Translations
+      labels:
+        - translation
+    - title: 📖 Documentation
+      labels:
+        - documentation
+    - title: Other changes
+      labels:
+        - "*"
