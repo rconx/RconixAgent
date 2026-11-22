@@ -11,3 +11,6 @@ TestResults/
 .vscode/
 *.suo
 *.userprefs
+
+## macOS
+.DS_Store
