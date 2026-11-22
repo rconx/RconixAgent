@@ -15,7 +15,4 @@ public sealed class PluginInfo
 
     [JsonPropertyName("description")]
     public required string Description { get; set; }
-
-    [JsonPropertyName("path")]
-    public required string Path { get; set; }
 }

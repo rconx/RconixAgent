@@ -57,7 +57,6 @@ internal static class TestGameServer
         Name = "RconixAgent",
         Version = "1.0.0",
         Author = "rconix",
-        Description = "Agent",
-        Path = "/plugins/RconixAgent/RconixAgent.dll"
+        Description = "Agent"
     };
 }

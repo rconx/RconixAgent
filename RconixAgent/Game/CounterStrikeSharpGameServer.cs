@@ -240,8 +240,7 @@ public sealed class CounterStrikeSharpGameServer : IGameServer
                 Name = context.Plugin.ModuleName,
                 Version = context.Plugin.ModuleVersion,
                 Author = context.Plugin.ModuleAuthor,
-                Description = context.Plugin.ModuleDescription,
-                Path = context.FilePath
+                Description = context.Plugin.ModuleDescription
             })
             .ToList();
     }
