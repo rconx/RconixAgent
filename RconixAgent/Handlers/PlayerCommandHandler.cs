@@ -3,6 +3,7 @@ using CounterStrikeSharp.API.ValveConstants.Protobuf;
 using Microsoft.Extensions.Logging;
 using RconixAgent.Config;
 using RconixAgent.Game;
+using RconixAgent.Logging;
 using RconixAgent.Protocol;
 using RconixAgent.Protocol.Models;
 using RconixAgent.Services;
@@ -175,9 +176,10 @@ public sealed class PlayerCommandHandler
         {
             return CultureInfo.GetCultureInfo(language.Trim());
         }
-        catch (CultureNotFoundException)
+        catch (CultureNotFoundException ex)
         {
-            _logger.LogWarning("Cannot set unknown language {Language} for player {SteamId}", language, steamId);
+            _logger.LogExpectedFailure(LogLevel.Warning, ex, "Cannot set unknown language {Language} for player {SteamId}",
+                language, steamId);
             return null;
         }
     }
