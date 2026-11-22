@@ -12,7 +12,7 @@ public sealed class PayloadContractTests
     private const string PlayerJson =
         """{"slot":3,"nickname":"PlayerOne","steam_id":76561198000000001,"is_bot":false,"ping":25,"connected_at":1792300000000,"kills":10,"assists":2,"deaths":3,"team":"CT","ip_address":"198.51.100.7"}""";
     private const string PluginJson =
-        """{"name":"RconixAgent","version":"1.0.0","author":"rconix","description":"Agent","path":"/plugins/RconixAgent/RconixAgent.dll"}""";
+        """{"name":"RconixAgent","version":"1.0.0","author":"rconix","description":"Agent"}""";
     private const string MemoryJson =
         """{"total_memory":8589934592,"working_set_bytes":104857600}""";
     private const string EmptyMemoryJson =
@@ -384,7 +384,6 @@ public sealed class PayloadContractTests
         Name = "RconixAgent",
         Version = "1.0.0",
         Author = "rconix",
-        Description = "Agent",
-        Path = "/plugins/RconixAgent/RconixAgent.dll"
+        Description = "Agent"
     };
 }
