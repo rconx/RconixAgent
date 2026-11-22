@@ -196,14 +196,14 @@ public sealed class AdminCommands
             // STEAM_X:Y:Z, where X is the universe (0 or 1 for the public one), Y the low bit and Z the rest of the account ID
             string[] parts = text["STEAM_".Length..].Split(':');
             if (parts.Length != 3 ||
-                (parts[0] != "0" && parts[0] != "1") ||
-                (parts[1] != "0" && parts[1] != "1") ||
+                (!string.Equals(parts[0], "0", StringComparison.Ordinal) && !string.Equals(parts[0], "1", StringComparison.Ordinal)) ||
+                (!string.Equals(parts[1], "0", StringComparison.Ordinal) && !string.Equals(parts[1], "1", StringComparison.Ordinal)) ||
                 !TryParseNumber(parts[2], out ulong high) ||
                 high > uint.MaxValue >> 1)
             {
                 return false;
             }
-            accountId = (uint)(high << 1 | (parts[1] == "1" ? 1UL : 0UL));
+            accountId = (uint)(high << 1 | (string.Equals(parts[1], "1", StringComparison.Ordinal) ? 1UL : 0UL));
         }
         else if (text.StartsWith("[U:", StringComparison.OrdinalIgnoreCase) ||
                  text.StartsWith("U:", StringComparison.OrdinalIgnoreCase))
@@ -219,7 +219,7 @@ public sealed class AdminCommands
                 inner = inner[1..^1];
             }
             string[] parts = inner.Split(':');
-            if (parts.Length != 3 || parts[1] != "1" || !TryParseNumber(parts[2], out ulong id) || id > uint.MaxValue)
+            if (parts.Length != 3 || !string.Equals(parts[1], "1", StringComparison.Ordinal) || !TryParseNumber(parts[2], out ulong id) || id > uint.MaxValue)
             {
                 return false;
             }
