@@ -42,6 +42,12 @@ public interface IGameServer
     /// </summary>
     event EventHandler<PlayerConnectedEventArgs>? PlayerConnected;
 
+    /// <summary>
+    /// Raised once Steam has authorized the SteamID of a player, which may be before or after they have fully
+    /// connected.
+    /// </summary>
+    event EventHandler<PlayerAuthorizedEventArgs>? PlayerAuthorized;
+
     event EventHandler<PlayerDisconnectedEventArgs>? PlayerDisconnected;
 
     event EventHandler<PlayerChatEventArgs>? PlayerChatted;

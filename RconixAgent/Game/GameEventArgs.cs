@@ -21,6 +21,14 @@ public sealed class PlayerConnectedEventArgs(GamePlayer player) : EventArgs
     public GamePlayer Player { get; } = player;
 }
 
+/// <param name="slot">The slot of the authorized player.</param>
+/// <param name="steamId">The SteamID64 that Steam has authorized for the player.</param>
+public sealed class PlayerAuthorizedEventArgs(int slot, ulong steamId) : EventArgs
+{
+    public int Slot { get; } = slot;
+    public ulong SteamId { get; } = steamId;
+}
+
 /// <param name="player">The disconnecting player, or null if the player is no longer known.</param>
 /// <param name="userId">User ID of the disconnecting player.</param>
 /// <param name="reason">Network disconnection reason code.</param>

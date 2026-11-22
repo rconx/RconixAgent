@@ -33,6 +33,8 @@ public sealed class MessageDispatcherTests : IDisposable
         _roleManager = new PlayerRoleManager(config);
         _dispatcher = new MessageDispatcher(new PlayerCommandHandler(_game, new AgentConfig(), _roleManager, new BannedPlayersCache(0), _logger),
             new RconCommandHandler(config, _game, _logger), new MapCommandHandler(_game, _logger), _logger);
+        // Subscribing to the game events is not a call a message makes
+        _game.ClearReceivedCalls();
     }
 
     [Fact]

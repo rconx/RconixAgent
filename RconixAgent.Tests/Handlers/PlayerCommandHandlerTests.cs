@@ -42,6 +42,8 @@ public sealed class PlayerCommandHandlerTests : IDisposable
         _game.When(game => game.SetLanguage(Arg.Any<ulong>(), Arg.Any<CultureInfo>()))
             .Do(_ => RecordGameCall(nameof(IGameServer.SetLanguage)));
         _handler = new PlayerCommandHandler(_game, new AgentConfig(), _roleManager, _bannedPlayers, _logger);
+        // Subscribing to the game events is not a call a request makes
+        _game.ClearReceivedCalls();
     }
 
     [Theory]
@@ -215,6 +217,137 @@ public sealed class PlayerCommandHandlerTests : IDisposable
         _logger.AssertLogged(LogLevel.Warning, $"Cannot grant role MODERATOR to player {SteamId}: player is not on the server");
     }
 
+    [Fact]
+    public void RoleIsHeldForAPlayerWhomSteamHasNotAuthorizedYet()
+    {
+        PlayerIsNotAuthorizedYet(slot: 3);
+
+        GrantModerator(language: "ru");
+
+        Assert.Null(AdminManager.GetPlayerAdminData(Player));
+        _game.DidNotReceiveWithAnyArgs().SetLanguage(default, default!);
+        _logger.AssertLogged(LogLevel.Information,
+            $"Holding role MODERATOR for player {SteamId} until Steam has verified their SteamID");
+    }
+
+    [Fact]
+    public void HeldRoleIsGrantedOnTheGameThreadOnceSteamHasAuthorizedThePlayer()
+    {
+        PlayerIsNotAuthorizedYet(slot: 3);
+        GrantModerator(language: "ru");
+
+        PlayerIsOnTheServer(slot: 3);
+        RaisePlayerAuthorized(slot: 3, SteamId);
+        Assert.Null(AdminManager.GetPlayerAdminData(Player));
+        RunWorldUpdate();
+
+        Assert.Equal(50U, AdminManager.GetPlayerImmunity(Player));
+        _game.Received(1).SetLanguage(SteamId, CultureInfo.GetCultureInfo("ru"));
+        Assert.Empty(_gameCallsOffTheGameThread);
+        _logger.AssertLogged(LogLevel.Information, $"Granted role MODERATOR to player {SteamId}");
+    }
+
+    [Fact]
+    public void RoleIsNotGrantedToAPlayerWhomSteamAuthorizedWithAnotherSteamId()
+    {
+        const ulong ActualSteamId = SteamId + 1;
+        _game.FindPlayer(SteamId).Returns(TestGameServer.Player(slot: 3, SteamId) with { AuthorizedSteamId = ActualSteamId });
+        GrantModerator();
+
+        RaisePlayerAuthorized(slot: 3, ActualSteamId);
+
+        Assert.Equal(0, _gameThread.PendingCount);
+        Assert.Null(AdminManager.GetPlayerAdminData(Player));
+        Assert.Null(AdminManager.GetPlayerAdminData(new SteamID(ActualSteamId)));
+    }
+
+    [Fact]
+    public void AuthorizedPlayerWithoutAHeldRoleIsLeftAlone()
+    {
+        RaisePlayerAuthorized(slot: 3, SteamId);
+
+        Assert.Equal(0, _gameThread.PendingCount);
+        Assert.Empty(_game.ReceivedCalls());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void HeldRoleIsDroppedWhenThePlayerLeavesBeforeSteamHasAuthorizedThem(bool playerIsStillKnown)
+    {
+        GamePlayer player = PlayerIsNotAuthorizedYet(slot: 3);
+        GrantModerator();
+
+        _game.PlayerDisconnected += Raise.EventWith(new PlayerDisconnectedEventArgs(playerIsStillKnown ? player : null, 3, 2));
+        // Someone joins with that SteamID later
+        PlayerIsOnTheServer(slot: 3);
+        RaisePlayerAuthorized(slot: 3, SteamId);
+
+        Assert.Equal(0, _gameThread.PendingCount);
+        Assert.Null(AdminManager.GetPlayerAdminData(Player));
+    }
+
+    [Fact]
+    public void HeldRoleIsKeptWhenAnotherPlayerLeaves()
+    {
+        PlayerIsNotAuthorizedYet(slot: 3);
+        GrantModerator();
+
+        _game.PlayerDisconnected += Raise.EventWith(new PlayerDisconnectedEventArgs(TestGameServer.Player(slot: 4, SteamId + 1), 4, 2));
+        PlayerIsOnTheServer(slot: 3);
+        RaisePlayerAuthorized(slot: 3, SteamId);
+        RunWorldUpdate();
+
+        Assert.Equal(50U, AdminManager.GetPlayerImmunity(Player));
+    }
+
+    [Fact]
+    public void HeldRoleIsDroppedWhenItIsRevoked()
+    {
+        PlayerIsNotAuthorizedYet(slot: 3);
+        GrantModerator();
+
+        _handler.HandleGrantRole(_connection, Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":null}"""));
+        RunWorldUpdate();
+        PlayerIsOnTheServer(slot: 3);
+        RaisePlayerAuthorized(slot: 3, SteamId);
+
+        Assert.Equal(0, _gameThread.PendingCount);
+        Assert.Null(AdminManager.GetPlayerAdminData(Player));
+        _logger.AssertLogged(LogLevel.Information, $"Revoked the role of player {SteamId}");
+    }
+
+    [Fact]
+    public void HeldRoleIsDroppedWhenTheConnectionThatRequestedItIsLost()
+    {
+        PlayerIsNotAuthorizedYet(slot: 3);
+        GrantModerator();
+
+        _connection.Lose();
+        PlayerIsOnTheServer(slot: 3);
+        RaisePlayerAuthorized(slot: 3, SteamId);
+        RunWorldUpdate();
+
+        Assert.Null(AdminManager.GetPlayerAdminData(Player));
+        _logger.AssertLogged(LogLevel.Warning,
+            $"Did not grant role MODERATOR to player {SteamId}: the connection that requested it was lost");
+    }
+
+    [Fact]
+    public void HeldRoleIsReplacedByTheRoleGrantedNext()
+    {
+        PlayerIsNotAuthorizedYet(slot: 3);
+        GrantModerator();
+        _handler.HandleGrantRole(_connection, Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":"ADMIN"}"""));
+        RunWorldUpdate();
+
+        PlayerIsOnTheServer(slot: 3);
+        RaisePlayerAuthorized(slot: 3, SteamId);
+        RunWorldUpdate();
+
+        Assert.Equal(75U, AdminManager.GetPlayerImmunity(Player));
+    }
+
     [Theory]
     [InlineData("""{"steam_id":76561198000002001,"role":null}""")]
     [InlineData("""{"steam_id":76561198000002001}""")]
@@ -304,6 +437,31 @@ public sealed class PlayerCommandHandlerTests : IDisposable
         // Configuring the mock calls FindPlayer itself, off the game thread
         _gameCallsOffTheGameThread.Clear();
     }
+
+    /// <summary>
+    /// The player is on the server under the SteamID their client reports, which Steam has not authorized yet.
+    /// </summary>
+    private GamePlayer PlayerIsNotAuthorizedYet(int slot)
+    {
+        GamePlayer player = TestGameServer.Player(slot, SteamId) with { AuthorizedSteamId = null };
+        _game.FindPlayer(SteamId).Returns(player);
+        _gameCallsOffTheGameThread.Clear();
+        return player;
+    }
+
+    /// <summary>
+    /// Has Rconix grant the player the MODERATOR role, and runs the grant on the game thread.
+    /// </summary>
+    private void GrantModerator(string? language = null)
+    {
+        string languageField = language == null ? "" : $$""","language":"{{language}}" """;
+        _handler.HandleGrantRole(_connection,
+            Message(MessageType.GrantRole, $$"""{"steam_id":{{SteamId}},"role":"MODERATOR"{{languageField}}}"""));
+        RunWorldUpdate();
+    }
+
+    private void RaisePlayerAuthorized(int slot, ulong steamId) =>
+        _game.PlayerAuthorized += Raise.EventWith(new PlayerAuthorizedEventArgs(slot, steamId));
 
     private void RecordGameCall(string call)
     {

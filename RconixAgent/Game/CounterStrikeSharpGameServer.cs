@@ -27,6 +27,7 @@ public sealed class CounterStrikeSharpGameServer : IGameServer
     public event EventHandler<HibernationChangedEventArgs>? HibernationChanged;
     public event EventHandler<MapStartedEventArgs>? MapStarted;
     public event EventHandler<PlayerConnectedEventArgs>? PlayerConnected;
+    public event EventHandler<PlayerAuthorizedEventArgs>? PlayerAuthorized;
     public event EventHandler<PlayerDisconnectedEventArgs>? PlayerDisconnected;
     public event EventHandler<PlayerChatEventArgs>? PlayerChatted;
     public event EventHandler? RoundStarted;
@@ -47,6 +48,7 @@ public sealed class CounterStrikeSharpGameServer : IGameServer
         plugin.RegisterListener<Listeners.OnServerHibernationUpdate>(isHibernating => HibernationChanged?.Invoke(this, new HibernationChangedEventArgs(isHibernating)));
         plugin.RegisterListener<Listeners.OnMapStart>(mapName => MapStarted?.Invoke(this, new MapStartedEventArgs(mapName)));
         plugin.RegisterListener<Listeners.OnServerPreFatalShutdown>(() => FatalShutdownStarted?.Invoke(this, EventArgs.Empty));
+        plugin.RegisterListener<Listeners.OnClientAuthorized>((slot, steamId) => PlayerAuthorized?.Invoke(this, new PlayerAuthorizedEventArgs(slot, steamId.SteamId64)));
 
         plugin.RegisterEventHandler<EventPlayerConnectFull>((@event, _) =>
         {

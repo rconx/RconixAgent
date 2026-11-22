@@ -15,6 +15,8 @@ namespace RconixAgent.Handlers;
 /// Called on the WebSocket receiving thread, where requests are parsed and validated; the player lookups, kicks and
 /// admin data and language changes are posted to the main game thread, which also logs their outcome. A kick or grant still queued
 /// once the connection that requested it is lost is dropped; revocations always run, as they only take access away.
+/// A role is granted only to a player whose SteamID Steam has authorized, as the one the client reports can be
+/// spoofed until then; the grant of a player who is not authorized yet is held until they are.
 /// </summary>
 public sealed class PlayerCommandHandler
 {
@@ -24,6 +26,14 @@ public sealed class PlayerCommandHandler
     private readonly BannedPlayersCache _bannedPlayers;
     private readonly ILogger _logger;
 
+    /// <summary>
+    /// The grants held until Steam has authorized their players, by SteamID64. Used on the game thread only.
+    /// </summary>
+    private readonly Dictionary<ulong, HeldGrant> _heldGrants = [];
+
+    /// <summary>
+    /// Subscribes to the game events that release or drop the held grants. Must be called on the main game thread.
+    /// </summary>
     public PlayerCommandHandler(IGameServer game, AgentConfig config, PlayerRoleManager roleManager,
         BannedPlayersCache bannedPlayers, ILogger logger)
     {
@@ -32,6 +42,9 @@ public sealed class PlayerCommandHandler
         _roleManager = roleManager;
         _bannedPlayers = bannedPlayers;
         _logger = logger;
+
+        game.PlayerAuthorized += OnPlayerAuthorized;
+        game.PlayerDisconnected += OnPlayerDisconnected;
     }
 
     public void HandleKickPlayer(IAgentConnection connection, AgentMessage message)
@@ -113,37 +126,97 @@ public sealed class PlayerCommandHandler
         }
 
         CultureInfo? language = _config.LanguageSyncEnabled ? ParseLanguage(req.Language, steamId) : null;
-        _game.RunOnGameThread(() =>
+        _game.RunOnGameThread(() => Grant(connection, steamId, role, language));
+    }
+
+    /// <summary>
+    /// Grants the role to the player if they are on the server and Steam has authorized their SteamID; holds the
+    /// grant until then if it has not yet. Runs on the main game thread.
+    /// </summary>
+    private void Grant(IAgentConnection connection, ulong steamId, string role, CultureInfo? language)
+    {
+        // Replaced by this grant, whatever comes of it
+        _heldGrants.Remove(steamId);
+
+        // Roles are revoked when the connection is lost, so a grant from that connection must not run afterwards
+        if (!connection.IsActive)
         {
-            // Roles are revoked when the connection is lost, so a grant from that connection must not run afterwards
-            if (!connection.IsActive)
+            _logger.LogWarning("Did not grant role {Role} to player {SteamId}: the connection that requested it was lost", role, steamId);
+            return;
+        }
+
+        try
+        {
+            GamePlayer? player = _game.FindPlayer(steamId);
+            if (player == null)
             {
-                _logger.LogWarning("Did not grant role {Role} to player {SteamId}: the connection that requested it was lost", role, steamId);
+                _logger.LogWarning("Cannot grant role {Role} to player {SteamId}: player is not on the server", role, steamId);
                 return;
             }
 
-            try
+            // The player is found by the SteamID their client reports, which can be spoofed until Steam has authorized it
+            if (player.AuthorizedSteamId != steamId)
             {
-                GamePlayer? player = _game.FindPlayer(steamId);
-                if (player == null)
-                {
-                    _logger.LogWarning("Cannot grant role {Role} to player {SteamId}: player is not on the server", role, steamId);
-                    return;
-                }
-
-                _roleManager.Grant(steamId, role);
-                _logger.LogInformation("Granted role {Role} to player {SteamId}", role, steamId);
-
-                if (language != null)
-                {
-                    SyncLanguage(player, language);
-                }
+                _heldGrants[steamId] = new HeldGrant(connection, player.Slot, role, language);
+                _logger.LogInformation("Holding role {Role} for player {SteamId} until Steam has verified their SteamID", role, steamId);
+                return;
             }
-            catch (Exception ex)
+
+            _roleManager.Grant(steamId, role);
+            _logger.LogInformation("Granted role {Role} to player {SteamId}", role, steamId);
+
+            if (language != null)
             {
-                _logger.LogError(ex, "Failed to grant role {Role} to player {SteamId}", role, steamId);
+                SyncLanguage(player, language);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to grant role {Role} to player {SteamId}", role, steamId);
+        }
+    }
+
+    /// <summary>
+    /// Grants the role held for the player Steam has just authorized, on the next world update, by when the game
+    /// reports the player as authorized whether it raises the event before or after recording that.
+    /// </summary>
+    private void OnPlayerAuthorized(object? sender, PlayerAuthorizedEventArgs e)
+    {
+        ulong steamId = e.SteamId;
+        if (!_heldGrants.TryGetValue(steamId, out HeldGrant? held))
+        {
+            return;
+        }
+
+        _game.RunOnGameThread(() =>
+        {
+            // Unless the grant was dropped or replaced meanwhile
+            if (_heldGrants.TryGetValue(steamId, out HeldGrant? current) && ReferenceEquals(current, held))
+            {
+                Grant(held.Connection, steamId, held.Role, held.Language);
             }
         });
+    }
+
+    /// <summary>
+    /// Drops the grant held for a player who leaves before Steam has authorized them, so that it is not given to
+    /// whoever joins with that SteamID later; Rconix sends their role again then.
+    /// </summary>
+    private void OnPlayerDisconnected(object? sender, PlayerDisconnectedEventArgs e)
+    {
+        int slot = e.Player?.Slot ?? e.UserId;
+        // Goes on after a match: a slot has one player, so one grant at most, unless the disconnect of the player
+        // who had it before went unnoticed, whose grant is then dropped here as well
+        foreach ((ulong steamId, HeldGrant held) in _heldGrants)
+        {
+            if (held.Slot == slot)
+            {
+                // Removing while enumerating a Dictionary is allowed
+                _heldGrants.Remove(steamId);
+                _logger.LogDebug("Dropped the role {Role} held for player {SteamId}: they left before Steam verified their SteamID",
+                    held.Role, steamId);
+            }
+        }
     }
 
     /// <summary>
@@ -190,7 +263,9 @@ public sealed class PlayerCommandHandler
         {
             try
             {
-                if (_roleManager.Revoke(steamId))
+                // A held role is revoked as well, not having been granted yet
+                bool wasHeld = _heldGrants.Remove(steamId);
+                if (_roleManager.Revoke(steamId) || wasHeld)
                 {
                     _logger.LogInformation("Revoked the role of player {SteamId}", steamId);
                 }
@@ -211,4 +286,11 @@ public sealed class PlayerCommandHandler
             _ => null
         };
     }
+
+    /// <summary>
+    /// A grant held until Steam has authorized its player.
+    /// </summary>
+    /// <param name="Connection">The connection that requested the grant, which is dropped once it is lost.</param>
+    /// <param name="Slot">The slot of the player, whose disconnect drops the grant.</param>
+    private sealed record HeldGrant(IAgentConnection Connection, int Slot, string Role, CultureInfo? Language);
 }
