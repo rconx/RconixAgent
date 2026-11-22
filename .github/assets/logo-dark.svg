@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 248 64" role="img" aria-label="Rconix">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1a2438"/>
+      <stop offset="1" stop-color="#0a101c"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#tile)"/>
+  <g stroke="#34E0A1" stroke-width="3" stroke-linecap="round" fill="none">
+    <path d="M32 8v6"/>
+    <path d="M32 50v6"/>
+    <path d="M8 32h6"/>
+    <path d="M50 32h6"/>
+    <circle cx="32" cy="32" r="19" stroke-dasharray="21 8.85" stroke-dashoffset="-4.4" opacity=".55"/>
+  </g>
+  <path d="M25 25.5 33 32l-8 6.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="36.5" y="36.5" width="7" height="3.6" rx="1.8" fill="#34E0A1"/>
+  <g transform="translate(83 5)" fill="none" stroke="#e6edf3" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 14V40M0 26C0 18 5 14 13 14"/>
+    <path d="M23.25 19A13 13 0 1 0 23.25 35" transform="translate(24 0)"/>
+    <circle cx="13" cy="27" r="13" transform="translate(58.25 0)"/>
+    <path d="M0 14V40M0 27C0 19 4 14 11 14 18 14 20 19 20 27V40" transform="translate(96.25 0)"/>
+    <path d="M0 22V40" transform="translate(128.85 0)"/>
+    <circle cx="128.85" cy="10.5" r="3.6" fill="#e6edf3" stroke="none"/>
+    <path d="M0 14L20 40M20 14L0 40" transform="translate(139.85 0)" stroke="#34e0a1"/>
+  </g>
+</svg>
