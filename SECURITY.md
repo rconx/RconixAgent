@@ -6,7 +6,7 @@ The Rconix Agent runs inside your CS2 server and holds two secrets: the **auth t
 
 **Please don't open a public issue or pull request for a security problem.** Report it privately instead, in either of these ways:
 
-- **GitHub:** open the [Security tab](https://github.com/rconx/RconixAgentPlugin/security) of this repository and click **Report a vulnerability**.
+- **GitHub:** open the [Security tab](https://github.com/rconx/RconixAgent/security) of this repository and click **Report a vulnerability**.
 - **Email:** write to [support@rconix.gg](mailto:support@rconix.gg) with a subject that starts with `Security`.
 
 A useful report includes:
@@ -21,7 +21,7 @@ We'll confirm that we received your report, tell you what we found, and let you 
 
 ## Supported versions
 
-Security fixes go into the [latest release](https://github.com/rconx/RconixAgentPlugin/releases/latest) only. If you run an older version, update before you report: the problem may already be fixed.
+Security fixes go into the [latest release](https://github.com/rconx/RconixAgent/releases/latest) only. If you run an older version, update before you report: the problem may already be fixed.
 
 ## What is in scope
 

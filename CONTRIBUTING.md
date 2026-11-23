@@ -2,7 +2,7 @@
 
 Thanks for helping. Bug fixes, translations and improvements are all welcome.
 
-- **Found a bug or have an idea?** [Open an issue](https://github.com/rconx/RconixAgentPlugin/issues/new).
+- **Found a bug or have an idea?** [Open an issue](https://github.com/rconx/RconixAgent/issues/new).
 - **Found a security problem?** Don't open an issue. Follow [SECURITY.md](SECURITY.md) instead.
 - **Planning a larger change?** Open an issue first, so we can agree on the approach before you write the code. This matters most for anything that changes the messages the agent exchanges with Rconix (`RconixAgent/Protocol`): the Rconix server isn't in this repository, so such a change can't be merged until the server supports it.
 
