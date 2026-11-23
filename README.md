@@ -181,6 +181,8 @@ To provide these features, the agent sends Rconix:
 
 Only members of your Rconix project can see this data, depending on their role.
 
+**Privacy and terms.** Using the agent with Rconix is subject to the [Terms of Service](https://rconix.gg/terms). Rconix handles the data above as described in the [Privacy Policy](https://rconix.gg/privacy) and processes your players' data on your behalf under the [Data Processing Agreement](https://rconix.gg/dpa). If a privacy law like the GDPR applies to your community, you may need to tell your players that their data is collected.
+
 ---
 
 ## Troubleshooting
