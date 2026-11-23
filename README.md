@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://rconix.gg"><b>Website</b></a> ·
-  <a href="https://github.com/rconx/RconixAgentPlugin/releases/latest"><b>Download</b></a> ·
+  <a href="https://github.com/rconx/RconixAgent/releases/latest"><b>Download</b></a> ·
   <a href="#quick-start"><b>Quick start</b></a> ·
   <a href="#in-game-commands"><b>Commands</b></a>
 </p>
@@ -65,7 +65,7 @@ Sign in at **[rconix.gg](https://rconix.gg)** with Steam and click **Add server*
 
 ### 2. Install the plugin
 
-Download `RconixAgent.zip` from the **[latest release](https://github.com/rconx/RconixAgentPlugin/releases/latest)** and extract it into your server's `game/csgo/` folder. You should end up with:
+Download `RconixAgent.zip` from the **[latest release](https://github.com/rconx/RconixAgent/releases/latest)** and extract it into your server's `game/csgo/` folder. You should end up with:
 
 ```
 game/csgo/addons/counterstrikesharp/plugins/RconixAgent/RconixAgent.dll
@@ -194,7 +194,7 @@ The message lists each problem. Fix them in `RconixAgent.json`, then restart the
 **The plugin doesn't appear in `css_plugins list`.**
 Check that Metamod:Source and CounterStrikeSharp load (`meta list`) and that the plugin is in `addons/counterstrikesharp/plugins/RconixAgent/`.
 
-Still stuck? Email us at **[support@rconix.gg](mailto:support@rconix.gg)**, or [open an issue](https://github.com/rconx/RconixAgentPlugin/issues/new) in this repository. Please include your server console output with `"LogLevel": "Debug"` turned on.
+Still stuck? Email us at **[support@rconix.gg](mailto:support@rconix.gg)**, or [open an issue](https://github.com/rconx/RconixAgent/issues/new) in this repository. Please include your server console output with `"LogLevel": "Debug"` turned on.
 
 Found a security problem? Please report it privately, as [SECURITY.md](SECURITY.md) describes, not in a public issue.
 
@@ -202,7 +202,7 @@ Found a security problem? Please report it privately, as [SECURITY.md](SECURITY.
 
 ## Building from source
 
-Most servers should use the [latest release](https://github.com/rconx/RconixAgentPlugin/releases/latest). Build the plugin yourself if you want to change it or check what it does.
+Most servers should use the [latest release](https://github.com/rconx/RconixAgent/releases/latest). Build the plugin yourself if you want to change it or check what it does.
 
 You need the [.NET 10 SDK](https://dotnet.microsoft.com/download). From the root of the repository, run:
 
