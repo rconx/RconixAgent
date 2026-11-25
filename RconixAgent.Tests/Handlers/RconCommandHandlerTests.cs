@@ -144,7 +144,7 @@ public sealed class RconCommandHandlerTests : IDisposable
     {
         Handle(config, messageId, payload);
         Assert.Equal(1, _gameThread.PendingCount);
-        Assert.Empty(_game.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IGameServer.SetConVar)));
+        Assert.DoesNotContain(_game.ReceivedCalls(), call => call.GetMethodInfo().Name == nameof(IGameServer.SetConVar));
         Assert.Empty(_connection.Sent);
 
         _gameThread.RunWorldUpdate();
