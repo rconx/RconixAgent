@@ -1,0 +1,15 @@
+# Opens a pull request when a newer version of a NuGet package or of a GitHub Action is available.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # Raises the CounterStrikeSharp version that servers need, so it is updated by hand
+      - dependency-name: CounterStrikeSharp.API
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
