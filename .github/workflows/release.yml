@@ -1,0 +1,72 @@
+name: Release
+
+# Builds the plugin when a release is published and attaches RconixAgent.zip to it. The zip holds
+# addons/counterstrikesharp/plugins/RconixAgent/, so it extracts straight into game/csgo/.
+# The plugin is managed code only, so one build runs on both Linux and Windows servers.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # The tag (v1.2.3 or 1.2.3) must match ModuleVersion, which the plugin reports to Rconix and in its logs
+      - name: Check version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          module_version="$(sed -n 's/.*ModuleVersion => "\(.*\)";.*/\1/p' RconixAgent/RconixAgentPlugin.cs)"
+          if [ "${TAG#v}" != "$module_version" ]; then
+            echo "::error::Release tag $TAG does not match ModuleVersion $module_version in RconixAgent/RconixAgentPlugin.cs"
+            exit 1
+          fi
+
+      - name: Restore
+        run: dotnet restore RconixAgent/RconixAgent.csproj
+
+      - name: Build
+        run: dotnet build RconixAgent/RconixAgent.csproj --no-restore --configuration Release -warnaserror
+
+      - name: Package
+        run: |
+          plugin=package/addons/counterstrikesharp/plugins/RconixAgent
+          mkdir -p "$plugin"
+          cp RconixAgent/bin/Release/net10.0/RconixAgent.{dll,deps.json,pdb} "$plugin/"
+          (cd package && zip -r ../RconixAgent.zip addons)
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: RconixAgent
+          path: RconixAgent.zip
+          if-no-files-found: error
+
+  upload:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Only this job can write, and only to attach the zip to the release; the build runs with a read-only token
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: RconixAgent
+
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" RconixAgent.zip --repo "$GITHUB_REPOSITORY" --clobber
