@@ -17,7 +17,7 @@
 
   <ItemGroup>
     <PackageReference Include="CounterStrikeSharp.API" Version="1.0.369" />
-    <PackageReference Include="Meziantou.Analyzer" Version="3.0.342">
+    <PackageReference Include="Meziantou.Analyzer" Version="3.0.344">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
