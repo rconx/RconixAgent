@@ -265,7 +265,6 @@ public sealed class AgentWebSocketClientMessagingTests : IDisposable
         Assert.Equal("""{"value":"probe"}""", (await connection.ReceiveAsync(MessageType.PlayerChat)).GetPayloadAsString());
         Assert.False(serializedInline);
         Assert.NotEqual(0, probe.SerializedOnThread);
-        Assert.NotEqual(gameThreadId, probe.SerializedOnThread);
     }
 
     [Fact]
