@@ -7,10 +7,10 @@
   </a>
 </p>
 
-<h3 align="center">The control center for CS2 server communities</h3>
+<h3 align="center">CS2 admin panel plugin for CounterStrikeSharp</h3>
 
 <p align="center">
-  The official CounterStrikeSharp agent for <a href="https://rconix.gg">Rconix</a>: CS2 server management and analytics in one real-time dashboard.
+  The official CounterStrikeSharp plugin for <a href="https://rconix.gg">Rconix</a>, the web admin panel for Counter-Strike 2 servers: web RCON, bans across all your servers, admin roles, performance monitoring and player analytics.
 </p>
 
 <p align="center">
@@ -24,15 +24,15 @@
 
 ## What is Rconix?
 
-Running a CS2 community usually means switching between RCON tools, admin plugins, log files, spreadsheets and Discord. **Rconix puts all of that in one place.** Monitor your servers, investigate players, enforce bans across every server, manage your staff and see which servers keep players coming back.
+Rconix is a **web admin panel for Counter-Strike 2 (CS2) servers**. Running a CS2 community usually means switching between RCON tools, admin plugins, log files, spreadsheets and Discord. **Rconix puts all of that in one place.** Monitor your servers, investigate players, enforce bans across every server, manage your admins and see which servers keep players coming back. It's free for one server.
 
-This plugin is the **Rconix Agent**. Install it on each CS2 server and that server appears in your Rconix dashboard. The agent opens an **outbound** connection to Rconix, so you don't need to open a port, expose RCON or change your firewall. Rconix works with your existing host. It doesn't replace it.
+This plugin is the **Rconix Agent**. Install it on each CS2 server and that server appears in your Rconix admin panel. The agent opens an **outbound** connection to Rconix, so you don't need to open a port, expose RCON or change your firewall. Rconix works with your existing host. It doesn't replace it.
 
 ### Operate: know what's happening, then act
 
 - Live status for every server: players, map, CT/T score, round, uptime and installed plugins.
 - CPU, memory, network, player ping and **tick time** (average, p99, late ticks) for each server.
-- A browser-based **RCON console** with live output.
+- A **web RCON console** in the browser, with live output.
 - **Change maps** from the dashboard, including Steam Workshop maps.
 - A project overview that flags servers needing attention: offline, overloaded or slow.
 
@@ -51,7 +51,7 @@ This plugin is the **Rconix Agent**. Install it on each CS2 server and that serv
 - A heatmap of your busiest hours, with a hint about the best time to run events.
 - How players move between your servers, which maps are most popular and a ranking of your servers.
 
-👉 **[Get started at rconix.gg](https://rconix.gg)**
+👉 **[Get started with the CS2 admin panel at rconix.gg](https://rconix.gg)**
 
 ---
 
